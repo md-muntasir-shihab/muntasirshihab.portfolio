@@ -39,7 +39,7 @@ import confetti from "canvas-confetti"
 import {
   ArrowUpRight, Code2, Star, Calendar, Send, MapPin, Clock,
   ShieldCheck, Lock, UserCheck, Phone, Mail, MessageCircle, Menu, Bell, ChevronRight, ChevronDown, AlertTriangle,
-  X, ChevronLeft, Globe, GraduationCap, Award
+  X, ChevronLeft, Globe, GraduationCap, Award, Download
 } from "lucide-react"
 
 // Social brand icons (inline SVG - brand-colored)
@@ -151,8 +151,8 @@ function MainContent({ lang, setLang }:{ lang:Lang, setLang:(l:Lang)=>void }){
 
   if (storeLoading && isAdminRoute) {
     return (
-      <div className="min-h-screen bg-[#07070b] flex items-center justify-center">
-        <div className="w-10 h-10 border-4 border-yellow-500/20 border-t-[#e7b84b] rounded-full animate-spin"/>
+      <div className="min-h-screen bg-[var(--bg)] flex items-center justify-center">
+        <div className="w-10 h-10 border-4 border-[var(--line)] border-t-[#e7b84b] rounded-full animate-spin"/>
       </div>
     )
   }
@@ -169,8 +169,8 @@ function MainContent({ lang, setLang }:{ lang:Lang, setLang:(l:Lang)=>void }){
 function PanelFallback({ label = "Loading…" }: { label?: string }) {
   return (
     <div className="min-h-[220px] flex items-center justify-center">
-      <div className="flex flex-col items-center gap-3 text-[#8d919e]">
-        <span className="w-7 h-7 border-2 border-yellow-500/20 border-t-[#e7b84b] rounded-full animate-spin" />
+      <div className="flex flex-col items-center gap-3 text-[var(--muted)]">
+        <span className="w-7 h-7 border-2 border-[var(--line)] border-t-[#e7b84b] rounded-full animate-spin" />
         <span className="text-[12px] font-mono">{label}</span>
       </div>
     </div>
@@ -181,7 +181,7 @@ function ImageCarousel({ images }: { images: string[] }) {
   const [active, setActive] = useState(0)
   if (images.length === 0) {
     return (
-      <div className="w-full aspect-[16/10] rounded-xl border border-dashed border-white/20 bg-black/20 flex flex-col items-center justify-center text-[#7e8391]">
+      <div className="w-full aspect-[16/10] rounded-xl border border-dashed border-[var(--line-strong)] bg-[var(--surface-2)] flex flex-col items-center justify-center text-[var(--muted)]">
         <span className="text-[11px] font-mono">NO IMAGE AVAILABLE</span>
       </div>
     )
@@ -189,7 +189,7 @@ function ImageCarousel({ images }: { images: string[] }) {
 
   return (
     <div className="flex flex-col gap-3 w-full">
-      <div className="relative aspect-[16/10] w-full rounded-xl overflow-hidden border border-white/10 bg-black/40 group">
+      <div className="relative aspect-[16/10] w-full rounded-xl overflow-hidden border border-[var(--line)] bg-[var(--surface-2)] group">
         <img
           src={images[active]}
           alt={`Slide ${active}`}
@@ -200,7 +200,7 @@ function ImageCarousel({ images }: { images: string[] }) {
           <>
             <button
               onClick={() => setActive((active - 1 + images.length) % images.length)}
-              className="absolute left-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center backdrop-blur-sm border border-white/10 transition opacity-0 group-hover:opacity-100 cursor-pointer z-10"
+              className="absolute left-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center backdrop-blur-sm border border-[var(--line)] transition opacity-0 group-hover:opacity-100 cursor-pointer z-10"
               title="Previous Image"
               aria-label="Previous Image"
             >
@@ -208,7 +208,7 @@ function ImageCarousel({ images }: { images: string[] }) {
             </button>
             <button
               onClick={() => setActive((active + 1) % images.length)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center backdrop-blur-sm border border-white/10 transition opacity-0 group-hover:opacity-100 cursor-pointer z-10"
+              className="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center backdrop-blur-sm border border-[var(--line)] transition opacity-0 group-hover:opacity-100 cursor-pointer z-10"
               title="Next Image"
               aria-label="Next Image"
             >
@@ -220,7 +220,7 @@ function ImageCarousel({ images }: { images: string[] }) {
                   key={idx}
                   onClick={() => setActive(idx)}
                   className={`w-1.5 h-1.5 rounded-full transition-all cursor-pointer ${
-                    active === idx ? "bg-[#e7b84b] w-3" : "bg-white/40 hover:bg-white/60"
+                    active === idx ? "bg-[var(--ink)] w-3" : "bg-white/40 hover:bg-white/60"
                   }`}
                   title={`Go to image ${idx + 1}`}
                   aria-label={`Go to image ${idx + 1}`}
@@ -238,7 +238,7 @@ function ImageCarousel({ images }: { images: string[] }) {
               key={idx}
               onClick={() => setActive(idx)}
               className={`relative w-16 sm:w-20 aspect-[16/10] rounded-lg overflow-hidden border transition shrink-0 cursor-pointer ${
-                active === idx ? "border-[#e7b84b] scale-[1.03] shadow-md shadow-[#e7b84b]/10" : "border-white/10 opacity-60 hover:opacity-100"
+                active === idx ? "border-[var(--accent)] scale-[1.03] shadow-md shadow-none" : "border-[var(--line)] opacity-60 hover:opacity-100"
               }`}
             >
               <img src={img} alt={`Thumbnail ${idx}`} loading="lazy" decoding="async" className="w-full h-full object-cover" />
@@ -276,13 +276,13 @@ function ProjectModal({ project, onClose, lang }: { project: any; onClose: () =>
         exit={{ opacity: 0, scale: 0.95, y: 20 }}
         transition={{ type: "spring", duration: 0.5 }}
         className={`relative w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-[24px] p-5 sm:p-7 md:p-9 shadow-2xl z-10 ${
-          lt ? "bg-[#fbf9f3] border border-[#dbc897] text-[#3a3730]" : "bg-[#0d0e15] border border-white/[0.08] text-[#e8e9ef]"
+          lt ? "bg-[var(--surface)] border border-[var(--line)] text-[var(--ink-2)]" : "bg-[var(--surface)] border border-[var(--line)] text-[var(--ink)]"
         }`}
       >
         <button
           onClick={onClose}
           className={`absolute top-4 right-4 w-9 h-9 rounded-full flex items-center justify-center border transition cursor-pointer z-20 ${
-            lt ? "border-[#dbc897] hover:bg-[#dbc897]/20 text-[#8a8278]" : "border-white/10 hover:bg-white/10 text-[#aeb3c2]"
+            lt ? "border-[var(--line)] hover:opacity-85/20 text-[var(--muted)]" : "border-[var(--line)] hover:bg-[var(--surface-2)] text-[var(--muted)]"
           }`}
           title={t("Close", "বন্ধ করুন", lang)}
         >
@@ -298,11 +298,11 @@ function ProjectModal({ project, onClose, lang }: { project: any; onClose: () =>
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <span className={`text-[12px] font-mono px-2.5 py-[5px] rounded-full ${
-                  lt ? "bg-[#f0e6cf] text-[#8a6b2b] border border-[#dbc897]" : "bg-white/[0.045] border border-white/[0.07] text-[#e7b84b]"
+                  lt ? "bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]" : "bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]"
                 }`}>
                   {project.year}
                 </span>
-                <span className={`text-[12px] font-mono ${lt ? "text-[#8a8278]" : "text-[#7e8391]"}`}>
+                <span className={`text-[12px] font-mono ${lt ? "text-[var(--muted)]" : "text-[var(--muted)]"}`}>
                   {project.featured ? t("Featured Project", "ফিচারড প্রজেক্ট", lang) : ""}
                 </span>
               </div>
@@ -311,13 +311,13 @@ function ProjectModal({ project, onClose, lang }: { project: any; onClose: () =>
                 {project.title[lang]}
               </h2>
 
-              <p className={`text-[14.5px] leading-relaxed font-[550] ${lt ? "text-[#5a5449]" : "text-[#d2d5df]"}`}>
+              <p className={`text-[14.5px] leading-relaxed font-[550] ${lt ? "text-[var(--muted)]" : "text-[var(--muted)]"}`}>
                 {project.blurb[lang]}
               </p>
 
               {project.desc && (
                 <div className={`text-[14px] leading-relaxed pt-2 border-t whitespace-pre-wrap ${
-                  lt ? "border-[#dbc897]/30 text-[#6a6356]" : "border-white/[0.06] text-[#a6acbb]"
+                  lt ? "border-[var(--line)]/30 text-[var(--muted)]" : "border-[var(--line)] text-[var(--muted)]"
                 }`}>
                   {project.desc[lang]}
                 </div>
@@ -328,7 +328,7 @@ function ProjectModal({ project, onClose, lang }: { project: any; onClose: () =>
                   <span
                     key={tg}
                     className={`text-[11px] px-2.5 py-[4px] rounded-full font-mono ${
-                      lt ? "bg-[#f0e6cf] text-[#8a6b2b] border border-[#dbc897]" : "bg-white/[0.045] border border-white/[0.08] text-[#c8b27a]"
+                      lt ? "bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]" : "bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]"
                     }`}
                   >
                     {tg}
@@ -337,13 +337,13 @@ function ProjectModal({ project, onClose, lang }: { project: any; onClose: () =>
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-3 pt-4 border-t border-white/[0.06] sm:flex-nowrap">
+            <div className="flex flex-wrap gap-3 pt-4 border-t border-[var(--line)] sm:flex-nowrap">
               {project.link && (
                 <a
                   href={project.link}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 min-w-[120px] px-4 h-10 rounded-xl bg-[#e7b84b] hover:bg-[#dbc897] text-black font-[650] text-[13.5px] flex items-center justify-center gap-1.5 transition shadow-lg shadow-[#e7b84b]/10 cursor-pointer"
+                  className="flex-1 min-w-[120px] px-4 h-10 rounded-xl bg-[var(--ink)] hover:opacity-85 text-black font-[650] text-[13.5px] flex items-center justify-center gap-1.5 transition shadow-lg shadow-none cursor-pointer"
                 >
                   <Globe size={15} />
                   {t("Live Demo", "লাইভ ডেমো", lang)}
@@ -355,7 +355,7 @@ function ProjectModal({ project, onClose, lang }: { project: any; onClose: () =>
                   target="_blank"
                   rel="noopener noreferrer"
                   className={`flex-1 min-w-[120px] px-4 h-10 rounded-xl border font-[650] text-[13.5px] flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                    lt ? "border-[#dbc897] hover:bg-[#f0e6cf] text-[#8a6b2b]" : "border-white/[0.12] hover:bg-white/[0.05] text-[#e8e9ef]"
+                    lt ? "border-[var(--line)] hover:bg-[var(--surface-2)] text-[var(--accent)]" : "border-[var(--line-strong)] hover:bg-[var(--surface-2)] text-[var(--ink)]"
                   }`}
                 >
                   <SocialIcon name="GitHub" size={15} />
@@ -396,13 +396,13 @@ function BlogModal({ post, onClose, lang }: { post: any; onClose: () => void; la
         exit={{ opacity: 0, scale: 0.95, y: 20 }}
         transition={{ type: "spring", duration: 0.5 }}
         className={`relative w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-[24px] p-5 sm:p-7 md:p-9 shadow-2xl z-10 ${
-          lt ? "bg-[#fbf9f3] border border-[#dbc897] text-[#3a3730]" : "bg-[#0d0e15] border border-white/[0.08] text-[#e8e9ef]"
+          lt ? "bg-[var(--surface)] border border-[var(--line)] text-[var(--ink-2)]" : "bg-[var(--surface)] border border-[var(--line)] text-[var(--ink)]"
         }`}
       >
         <button
           onClick={onClose}
           className={`absolute top-4 right-4 w-9 h-9 rounded-full flex items-center justify-center border transition cursor-pointer z-20 ${
-            lt ? "border-[#dbc897] hover:bg-[#dbc897]/20 text-[#8a8278]" : "border-white/10 hover:bg-white/10 text-[#aeb3c2]"
+            lt ? "border-[var(--line)] hover:opacity-85/20 text-[var(--muted)]" : "border-[var(--line)] hover:bg-[var(--surface-2)] text-[var(--muted)]"
           }`}
           title={t("Close", "বন্ধ করুন", lang)}
         >
@@ -418,11 +418,11 @@ function BlogModal({ post, onClose, lang }: { post: any; onClose: () => void; la
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <span className={`text-[12px] font-mono px-2.5 py-[5px] rounded-full ${
-                  lt ? "bg-[#f0e6cf] text-[#8a6b2b] border border-[#dbc897]" : "bg-white/[0.045] border border-white/[0.07] text-[#e7b84b]"
+                  lt ? "bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]" : "bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]"
                 }`}>
                   {post.date}
                 </span>
-                <span className={`text-[12px] font-mono ${lt ? "text-[#8a8278]" : "text-[#7e8391]"}`}>
+                <span className={`text-[12px] font-mono ${lt ? "text-[var(--muted)]" : "text-[var(--muted)]"}`}>
                   {post.read}
                 </span>
               </div>
@@ -431,13 +431,13 @@ function BlogModal({ post, onClose, lang }: { post: any; onClose: () => void; la
                 {post.title[lang]}
               </h2>
 
-              <p className={`text-[14.5px] leading-relaxed font-[550] ${lt ? "text-[#5a5449]" : "text-[#d2d5df]"}`}>
+              <p className={`text-[14.5px] leading-relaxed font-[550] ${lt ? "text-[var(--muted)]" : "text-[var(--muted)]"}`}>
                 {post.excerpt[lang]}
               </p>
 
               {post.content && (
                 <div className={`text-[14px] leading-relaxed pt-2 border-t whitespace-pre-wrap max-h-[300px] overflow-y-auto pr-2 ${
-                  lt ? "border-[#dbc897]/30 text-[#6a6356]" : "border-white/[0.06] text-[#a6acbb]"
+                  lt ? "border-[var(--line)]/30 text-[var(--muted)]" : "border-[var(--line)] text-[var(--muted)]"
                 }`}>
                   {post.content[lang]}
                 </div>
@@ -448,7 +448,7 @@ function BlogModal({ post, onClose, lang }: { post: any; onClose: () => void; la
                   <span
                     key={tg}
                     className={`text-[11px] px-2.5 py-[4px] rounded-full font-mono ${
-                      lt ? "bg-[#f0e6cf] text-[#8a6b2b] border border-[#dbc897]" : "bg-white/[0.045] border border-white/[0.08] text-[#c8b27a]"
+                      lt ? "bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]" : "bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]"
                     }`}
                   >
                     {tg}
@@ -457,11 +457,11 @@ function BlogModal({ post, onClose, lang }: { post: any; onClose: () => void; la
               </div>
             </div>
             
-            <div className="pt-4 border-t border-white/[0.06] text-right">
+            <div className="pt-4 border-t border-[var(--line)] text-right">
               <Link
                 to={`/blog/${post.slug}`}
                 onClick={onClose}
-                className="inline-flex px-5 h-10 rounded-xl bg-[#e7b84b] hover:bg-[#dbc897] text-black font-[650] text-[13.5px] items-center justify-center gap-1.5 transition shadow-lg shadow-[#e7b84b]/10 cursor-pointer"
+                className="inline-flex px-5 h-10 rounded-xl bg-[var(--ink)] hover:opacity-85 text-black font-[650] text-[13.5px] items-center justify-center gap-1.5 transition shadow-lg shadow-none cursor-pointer"
               >
                 {t("Read Full Post", "পুরো পোস্ট পড়ুন", lang)}
                 <ArrowUpRight size={15} />
@@ -525,57 +525,56 @@ function HomePage({ lang, setLang, onSelectProject }:{lang:Lang,setLang:(l:Lang)
   return (
     <PageShell bg={bgMap["/"]} lang={lang} setLang={setLang}>
       <div className="overflow-x-hidden w-full">
-        <section className="max-w-6xl mx-auto px-5 md:px-8 pt-10 md:pt-16">
-          <div className="grid lg:grid-cols-[1.18fr_.82fr] gap-12 items-center">
+        <section className="max-w-5xl mx-auto px-5 md:px-8 pt-12 md:pt-16">
+          <div className="grid lg:grid-cols-[1.3fr_.7fr] gap-10 lg:gap-14 items-start">
             <div>
-              <div className={`inline-flex items-center gap-2 px-3 py-[7px] rounded-full text-[11.7px] mb-5 ${lt?"bg-[#f0e6cf] text-[#8a6b2b] border border-[#dbc897]":"glass text-[#e9d29a]"}`}>
-                <span className="w-[7px] h-[7px] rounded-full bg-[#5bd07a] shadow-[0_0_12px_rgba(91,208,122,.7)]" />
+              <div className="inline-flex items-center gap-2 text-[10.5px] font-mono uppercase tracking-[0.16em] text-[var(--muted)]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#3f9d5a]" />
                 {t(hireMe.status.en, hireMe.status.bn, lang)}
               </div>
-              <h1 className="text-[38px] md:text-[58px] font-[780] tracking-[-0.02em] leading-[0.96]">
-                <span className="gold-text">{profile.firstName}</span><br/>
-                {profile.lastName}
+
+              <h1 className="mt-6 h-display text-[40px] sm:text-[52px] md:text-[60px] text-[var(--ink)]">
+                {profile.firstName} {profile.lastName}
               </h1>
-              <div className="mt-4 text-[17px] md:text-[20px] font-[500]">
+
+              <div className="mt-4 text-[15.5px] md:text-[17px] text-[var(--muted)]">
                 <Typewriter lines={profile.roleLines[lang]} />
               </div>
-              <p className={`max-w-[600px] text-[15.5px] leading-relaxed mt-5 ${lt?"text-[#5a5449]":"text-[#aeb3c2]"}`}>
+
+              <p className="mt-6 max-w-[540px] text-[14.5px] md:text-[15px] leading-[1.8] text-[var(--muted)]">
                 {profile.bioShort[lang]}
               </p>
-              <div className={`mt-6 inline-flex items-center gap-3 px-[14px] py-[11px] rounded-[14px] ${lt?"bg-[#f0e6cf] border border-[#dbc897]":"glass"}`}>
-                <div className="w-2 h-2 rounded-full bg-[#e7b84b] animate-pulse" />
-                <div className="text-[13px]">
-                  <span className={lt?"text-[#8a8278]":"text-[#9aa0ad]"}>{t("Currently studying:","বর্তমানে অধ্যয়নরত:",lang)} </span>
-                  <span className={lt?"text-[#8a6b2b]":"text-[#f0cf83]"}>{profile.currentlyWorkingOn[lang]}</span>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-3 mt-7">
-                <Link to="/cv"><ShimmerButton>{t("Download CV","CV ডাউনলোড",lang)}</ShimmerButton></Link>
-                <Link to="/projects" className={`px-5 h-10 rounded-full flex items-center gap-2 text-[13.8px] ${lt?"bg-white border border-[#e5e0d4] text-[#5a5449] hover:border-[#dbc897]":"glass hover:border-yellow-500/25"}`}>
-                  {t("View Work","কাজ দেখুন",lang)} <ArrowUpRight size={16}/>
+
+              <div className="mt-8 flex flex-wrap items-center gap-2.5">
+                <Link to="/cv"><ShimmerButton><Download size={15}/> {t("Download CV","CV ডাউনলোড",lang)}</ShimmerButton></Link>
+                <Link to="/projects" className="inline-flex items-center gap-2 h-10 px-4 rounded-[6px] border border-[var(--line-strong)] text-[13.5px] text-[var(--ink)] hover:border-[var(--ink)] transition-colors">
+                  {t("View work","কাজ দেখুন",lang)} <ArrowUpRight size={15}/>
                 </Link>
-                <Link to="/contact" className={`px-5 h-10 rounded-full flex items-center gap-2 text-[13.8px] ${lt?"border border-[#dbc897] text-[#8a6b2b] hover:bg-[#f9f2e2]":"border border-yellow-500/28 text-[#f2cf84] hover:bg-yellow-500/7"}`}>
-                  {t("Hire Me","নিয়োগ করুন",lang)}
+                <Link to="/contact" className="inline-flex items-center gap-1.5 h-10 px-2 text-[13.5px] text-[var(--muted)] hover:text-[var(--ink)] transition-colors">
+                  {t("Hire me","নিয়োগ করুন",lang)}
                 </Link>
               </div>
-              <div className={`flex flex-wrap gap-5 mt-8 text-[12.8px] ${lt?"text-[#8a8278]":"text-[#8f94a3]"}`}>
-                <span className="flex items-center gap-2"><MapPin size={14}/> {profile.location[lang]}</span>
-                <span className="flex items-center gap-2"><Clock size={14}/> GMT+6</span>
-                <span className="flex items-center gap-2"><Code2 size={14}/> {t("Graphics & Web","গ্রাফিক্স ও ওয়েব",lang)}</span>
+
+              <div className="mt-10 flex flex-wrap gap-x-6 gap-y-2 text-[12.5px] text-[var(--muted)]">
+                <span className="flex items-center gap-1.5"><MapPin size={13}/> {profile.location[lang]}</span>
+                <span className="flex items-center gap-1.5"><Clock size={13}/> GMT+6</span>
+                <span className="flex items-center gap-1.5"><Code2 size={13}/> {t("Graphics & Web","গ্রাফিক্স ও ওয়েব",lang)}</span>
               </div>
             </div>
-            <div className="relative">
-              <div className={`relative rounded-[28px] p-[18px] ${lt?"bg-white/70 border border-[#e5e0d4] shadow-lg":"glass gold-glow"}`}>
-                <div className="aspect-[4/4.6] rounded-[18px] overflow-hidden bg-[#0f1019] relative">
-                  <TorusHero />
-                  <div className="absolute bottom-0 inset-x-0 p-5 bg-gradient-to-t from-black/75 to-transparent">
-                    <div className="text-[12px] text-[#e7d7a6] font-mono">design • branding • statistics</div>
-                    <div className="text-[18px] font-[650] mt-1 text-white">{t("Creative Design & Data Systems","ক্রিয়েটিভ ডিজাইন ও ডাটা সিস্টেম",lang)}</div>
+
+            <div>
+              <div className="aspect-[4/5] rounded-[12px] border border-[var(--line)] bg-[var(--surface-2)] overflow-hidden">
+                {profile.avatar ? (
+                  <img src={profile.avatar} alt={profile.name.en} decoding="async" fetchPriority="high" className="w-full h-full object-cover" />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center">
+                    <span className="text-[64px] font-semibold tracking-tight text-[var(--line-strong)]">MS</span>
                   </div>
-                </div>
-                <FloatingPill style={{top:-14, right:22}} label={t("Graphic Design","গ্রাফিক ডিজাইন",lang)}/>
-                <FloatingPill style={{top:48, left:-18}} label={t("Statistics","পরিসংখ্যান",lang)}/>
-                <FloatingPill style={{bottom:66, right:-16}} label={t("Branding","ব্র্যান্ডিং",lang)}/>
+                )}
+              </div>
+              <div className="mt-4 text-[12.5px] leading-relaxed text-[var(--muted)]">
+                {t("Currently studying: ","বর্তমানে অধ্যয়নরত: ",lang)}
+                <span className="text-[var(--ink)]">{profile.currentlyWorkingOn[lang]}</span>
               </div>
             </div>
           </div>
@@ -587,16 +586,16 @@ function HomePage({ lang, setLang, onSelectProject }:{lang:Lang,setLang:(l:Lang)
         </section>
         <SectionWrapper enabled={visibility.projects} data={projects.filter(p=>p.featured)}>
           <section className="max-w-6xl mx-auto px-5 md:px-8 mt-16">
-            <SectionHeading kicker={t("Selected work","নির্বাচিত কাজ",lang)} title={t("Featured Projects","ফিচারড প্রজেক্ট",lang)} right={<Link to="/projects" className={`text-[13px] flex items-center gap-1 ${lt?"text-[#a0782e]":"text-[#d5b56a]"}`}>{t("View all","সবগুলো দেখুন",lang)} <ArrowUpRight size={15}/></Link>} />
+            <SectionHeading kicker={t("Selected work","নির্বাচিত কাজ",lang)} title={t("Featured Projects","ফিচারড প্রজেক্ট",lang)} right={<Link to="/projects" className={`text-[13px] flex items-center gap-1 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("View all","সবগুলো দেখুন",lang)} <ArrowUpRight size={15}/></Link>} />
             <div className="grid md:grid-cols-3 gap-5">
               {projects.filter(p=>p.featured).map(pr=>(
                 <div key={pr.id} className="cursor-pointer" onClick={() => onSelectProject(pr)}>
                   <MagicCard>
-                    <div className={`text-[11px] font-mono ${lt?"text-[#a0782e]":"text-[#d1b16a]"}`}>{pr.year}</div>
-                    <div className={`text-[18px] font-[660] mt-2 tracking-[-0.012em] ${lt?"text-[#1a1a1f]":""}`}>{pr.title[lang]}</div>
-                    <div className={`text-[13.6px] mt-2 leading-relaxed ${lt?"text-[#7a7366]":"text-[#a6acbb]"}`}>{pr.blurb[lang]}</div>
+                    <div className={`text-[11px] font-mono ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{pr.year}</div>
+                    <div className={`text-[18px] font-[660] mt-2 tracking-[-0.012em] ${lt?"text-[var(--ink)]":""}`}>{pr.title[lang]}</div>
+                    <div className={`text-[13.6px] mt-2 leading-relaxed ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{pr.blurb[lang]}</div>
                     <div className="flex flex-wrap gap-[8px] mt-4 text-[11px]">
-                      {pr.tags.map(tg=><span key={tg} className={`px-[10px] py-[5px] rounded-full ${lt?"bg-[#f0e6cf] text-[#8a6b2b] border border-[#dbc897]":"bg-white/[0.045] border border-white/[0.07] text-[#c8b27a]"}`}>{tg}</span>)}
+                      {pr.tags.map(tg=><span key={tg} className={`px-[10px] py-[5px] rounded-full ${lt?"bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]":"bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]"}`}>{tg}</span>)}
                     </div>
                   </MagicCard>
                 </div>
@@ -604,9 +603,9 @@ function HomePage({ lang, setLang, onSelectProject }:{lang:Lang,setLang:(l:Lang)
             </div>
           </section>
         </SectionWrapper>
-        <section className={`mt-16 overflow-hidden border-y py-6 ${lt?"border-[#e5e0d4] bg-[#faf7f0]":"border-white/[0.065] bg-[#0a0a12]/60"}`}>
+        <section className={`mt-16 overflow-hidden border-y py-6 ${lt?"border-[var(--line)] bg-[var(--surface-2)]":"border-white/[0.065] bg-[var(--surface)]"}`}>
           <div className="marquee-track flex gap-10 whitespace-nowrap will-change-transform" style={{width:"200%"}}>
-            {[...tools,...tools].map((tl,i)=>(<span key={i} className={`text-[13.6px] font-mono ${lt?"text-[#8a8278]":"text-[#b7bcca]"}`}>&#9670; {tl}</span>))}
+            {[...tools,...tools].map((tl,i)=>(<span key={i} className={`text-[13.6px] font-mono ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>&#9670; {tl}</span>))}
           </div>
         </section>
         <SectionWrapper enabled={visibility.testimonials} data={testimonials}>
@@ -615,14 +614,14 @@ function HomePage({ lang, setLang, onSelectProject }:{lang:Lang,setLang:(l:Lang)
             <div className="grid md:grid-cols-2 gap-5">
               {testimonials.map((tm,idx)=>(
                 <MagicCard key={idx}>
-                  <div className="flex items-center gap-1 text-[#f0c96b] mb-3">{Array.from({length:5}).map((_,i)=><Star key={i} size={14} fill="#f0c96b"/>)}</div>
-                  <div className={`text-[15.3px] leading-relaxed ${lt?"text-[#3a3730]":"text-[#d2d5df]"}`}>"{tm.text[lang]}"</div>
-                  <div className={`mt-4 text-[13px] ${lt?"text-[#7a7366]":"text-[#a6adbd]"}`}>— {tm.name}, <span className={lt?"text-[#a0782e]":"text-[#d6bf84]"}>{tm.role[lang]}</span></div>
+                  <div className="flex items-center gap-1 text-[var(--accent)] mb-3">{Array.from({length:5}).map((_,i)=><Star key={i} size={13} className="text-[var(--accent)]" fill="currentColor"/>)}</div>
+                  <div className={`text-[15.3px] leading-relaxed ${lt?"text-[var(--ink-2)]":"text-[var(--muted)]"}`}>"{tm.text[lang]}"</div>
+                  <div className={`mt-4 text-[13px] ${lt?"text-[var(--muted)]":"text-[#a6adbd]"}`}>— {tm.name}, <span className={lt?"text-[var(--accent)]":"text-[var(--accent)]"}>{tm.role[lang]}</span></div>
                 </MagicCard>
               ))}
             </div>
             <div className="text-center mt-7">
-              <Link to="/testimonials" className={`inline-flex items-center gap-2 text-[13.5px] ${lt?"text-[#a0782e]":"text-[#e2c37a]"}`}>{t("See all testimonials","সকল প্রশংসাপত্র দেখুন",lang)} <ArrowUpRight size={15}/></Link>
+              <Link to="/testimonials" className={`inline-flex items-center gap-2 text-[13.5px] ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("See all testimonials","সকল প্রশংসাপত্র দেখুন",lang)} <ArrowUpRight size={15}/></Link>
             </div>
           </section>
         </SectionWrapper>
@@ -643,64 +642,8 @@ function Typewriter({ lines }:{lines:string[]}){
     }, del ? 24 : 42)
     return ()=>clearTimeout(timeout)
   }, [sub,del,idx,lines])
-  return <span className="font-mono">{lines[idx % lines.length].slice(0,sub)}<span className="text-[#e7b84b] animate-pulse">|</span></span>
+  return <span className="font-mono">{lines[idx % lines.length].slice(0,sub)}<span className="text-[var(--accent)] animate-pulse">|</span></span>
 }
-function TorusHero(){
-  const { profile } = useStore()
-  const hasAvatar = profile.avatar && profile.avatar.trim() !== ""
-  return (
-    <div className="absolute inset-0 flex items-center justify-center">
-      {/* Background Glow */}
-      <div className="absolute inset-0 opacity-[0.9]" style={{background:"radial-gradient(560px 380px at 60% 40%, rgba(247,207,106,0.18), transparent 70%)"}}/>
-      
-      {/* Profile Photo Container */}
-      <motion.div 
-        initial={{ scale: 0.8, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        transition={{ duration: 0.8, ease: "easeOut" }}
-        className="relative z-20"
-      >
-        <div className="relative w-56 h-56 md:w-64 md:h-64 rounded-full p-2">
-          {/* Inner Glow/Photo Frame */}
-          <div className="w-full h-full rounded-full overflow-hidden border-[3px] border-[#e7b84b] gold-glow relative bg-[#12121b]">
-            {hasAvatar ? (
-              <img 
-                src={profile.avatar} 
-                alt={profile.name.en} 
-                decoding="async"
-                fetchPriority="high"
-                className="w-full h-full object-cover grayscale-[20%] hover:grayscale-0 transition-all duration-500 scale-105 hover:scale-110"
-              />
-            ) : profile.customLogo ? (
-              <div className="w-full h-full flex items-center justify-center bg-[#12121b] p-6">
-                <img 
-                  src={profile.customLogo} 
-                  alt="Custom Logo" 
-                  className="max-w-full max-h-full object-contain"
-                />
-              </div>
-            ) : (
-              <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#1a1a2e] to-[#0f0f16]">
-                <span className="text-5xl font-bold gold-text opacity-40">MS</span>
-              </div>
-            )}
-            
-            {/* Reflection Overlay */}
-            <div className="absolute inset-0 bg-gradient-to-tr from-yellow-500/10 to-transparent pointer-events-none" />
-          </div>
-
-          {/* Orbiting particles */}
-          <div className="absolute -top-2 -left-2 w-4 h-4 bg-[#f7cf6a] rounded-full gold-glow animate-pulse" />
-          <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-[#e7b84b] rounded-full gold-glow animate-bounce" />
-        </div>
-      </motion.div>
-    </div>
-  )
-}
-function FloatingPill({label, style}:{label:string, style:React.CSSProperties}){
-  return <div style={style} className="absolute px-3 py-[7px] rounded-full glass text-[11.8px] text-[#f1d492] border-yellow-500/20 animate-[wobble_4.5s_ease-in-out_infinite]">{label}</div>
-}
-
 // ============ ABOUT ============
 function AboutPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
   const {theme}=useContext(ThemeCtx); const lt=theme==="light"
@@ -710,48 +653,48 @@ function AboutPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
       <div className="max-w-6xl mx-auto px-5 md:px-8 mt-8 grid lg:grid-cols-[1.05fr_.95fr] gap-10">
         <div className="space-y-6">
           <MagicCard>
-            <div className={`text-[12px] font-mono mb-3 ${lt?"text-[#a0782e]":"text-[#e4c274]"}`}>{t("BIO","পরিচিতি",lang)}</div>
-            <p className={`text-[16.6px] leading-relaxed ${lt?"text-[#3a3730]":"text-[#d7dbe6]"}`}>{profile.bioLong[lang]}</p>
+            <div className={`text-[12px] font-mono mb-3 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("BIO","পরিচিতি",lang)}</div>
+            <p className={`text-[16.6px] leading-relaxed ${lt?"text-[var(--ink-2)]":"text-[var(--muted)]"}`}>{profile.bioLong[lang]}</p>
             <div className="grid sm:grid-cols-3 gap-4 mt-7 text-[13px]">
-              <div><div className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Location","লোকেশন",lang)}</div><div className={`mt-1 ${lt?"text-[#a0782e]":"text-[#e7d29a]"}`}>{profile.location[lang]}</div></div>
-              <div><div className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Email","ইমেইল",lang)}</div><div className={`mt-1 ${lt?"text-[#a0782e]":"text-[#e7d29a]"}`}>{profile.email}</div></div>
-              <div><div className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Languages","ভাষা",lang)}</div><div className={`mt-1 ${lt?"text-[#a0782e]":"text-[#e7d29a]"}`}>{t("Bangla & English","বাংলা ও ইংরেজি",lang)}</div></div>
+              <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Location","লোকেশন",lang)}</div><div className={`mt-1 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{profile.location[lang]}</div></div>
+              <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Email","ইমেইল",lang)}</div><div className={`mt-1 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{profile.email}</div></div>
+              <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Languages","ভাষা",lang)}</div><div className={`mt-1 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("Bangla & English","বাংলা ও ইংরেজি",lang)}</div></div>
             </div>
           </MagicCard>
           <MagicCard>
-            <div className={`text-[12px] font-mono mb-4 ${lt?"text-[#a0782e]":"text-[#e4c274]"}`}>{t("PERSONAL DETAILS","ব্যক্তিগত তথ্য",lang)}</div>
-            <div className={`grid sm:grid-cols-2 gap-x-6 gap-y-3 text-[13.5px] ${lt?"text-[#5a5449]":"text-[#c6cad6]"}`}>
-              <div><span className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Date of Birth:","জন্ম তারিখ:",lang)}</span> <strong className={lt?"text-[#a0782e]":"text-[#e8d29a]"}>{profile.personalDetails.dob[lang]}</strong></div>
-              <div><span className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Blood Group:","রক্তের গ্রুপ:",lang)}</span> <strong className={lt?"text-[#a0782e]":"text-[#e8d29a]"}>{profile.personalDetails.bloodGroup}</strong></div>
-              <div><span className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Gender:","লিঙ্গ:",lang)}</span> {profile.personalDetails.gender[lang]}</div>
-              <div><span className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Nationality:","জাতীয়তা:",lang)}</span> {profile.personalDetails.nationality[lang]}</div>
-              <div><span className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Religion:","ধর্ম:",lang)}</span> {profile.personalDetails.religion[lang]}</div>
-              <div><span className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Marital Status:","বৈবাহিক অবস্থা:",lang)}</span> {profile.personalDetails.maritalStatus[lang]}</div>
-              <div><span className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Birth Place:","জন্মস্থান:",lang)}</span> {profile.personalDetails.placeOfBirth[lang]}</div>
-              <div><span className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Occupation:","বর্তমান পেশা:",lang)}</span> {profile.personalDetails.occupation[lang]}</div>
+            <div className={`text-[12px] font-mono mb-4 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("PERSONAL DETAILS","ব্যক্তিগত তথ্য",lang)}</div>
+            <div className={`grid sm:grid-cols-2 gap-x-6 gap-y-3 text-[13.5px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>
+              <div><span className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Date of Birth:","জন্ম তারিখ:",lang)}</span> <strong className={lt?"text-[var(--accent)]":"text-[var(--accent)]"}>{profile.personalDetails.dob[lang]}</strong></div>
+              <div><span className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Blood Group:","রক্তের গ্রুপ:",lang)}</span> <strong className={lt?"text-[var(--accent)]":"text-[var(--accent)]"}>{profile.personalDetails.bloodGroup}</strong></div>
+              <div><span className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Gender:","লিঙ্গ:",lang)}</span> {profile.personalDetails.gender[lang]}</div>
+              <div><span className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Nationality:","জাতীয়তা:",lang)}</span> {profile.personalDetails.nationality[lang]}</div>
+              <div><span className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Religion:","ধর্ম:",lang)}</span> {profile.personalDetails.religion[lang]}</div>
+              <div><span className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Marital Status:","বৈবাহিক অবস্থা:",lang)}</span> {profile.personalDetails.maritalStatus[lang]}</div>
+              <div><span className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Birth Place:","জন্মস্থান:",lang)}</span> {profile.personalDetails.placeOfBirth[lang]}</div>
+              <div><span className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Occupation:","বর্তমান পেশা:",lang)}</span> {profile.personalDetails.occupation[lang]}</div>
             </div>
-            <div className={`mt-5 pt-4 border-t text-[13px] space-y-3 ${lt?"border-[#e5e0d4]":"border-white/[0.08]"}`}>
-              <div><div className={`font-mono text-[11.5px] uppercase ${lt?"text-[#8a8278]":"text-[#8e94a3]"}`}>{t("Academic Info:","একাডেমিক তথ্য:",lang)}</div><div className={`mt-1 ${lt?"text-[#3a3730]":"text-[#d7dbe6]"}`}>{profile.personalDetails.academicStatus[lang]} ({profile.personalDetails.department[lang]} Dept, {profile.personalDetails.university[lang]})</div></div>
-              <div><div className={`font-mono text-[11.5px] uppercase ${lt?"text-[#8a8278]":"text-[#8e94a3]"}`}>{t("Present Address:","বর্তমান ঠিকানা:",lang)}</div><div className={`mt-1 ${lt?"text-[#3a3730]":"text-[#d7dbe6]"}`}>{profile.personalDetails.presentAddress[lang]}</div></div>
-              <div><div className={`font-mono text-[11.5px] uppercase ${lt?"text-[#8a8278]":"text-[#8e94a3]"}`}>{t("Permanent Address:","স্থায়ী ঠিকানা:",lang)}</div><div className={`mt-1 ${lt?"text-[#3a3730]":"text-[#d7dbe6]"}`}>{profile.personalDetails.permanentAddress[lang]}</div></div>
+            <div className={`mt-5 pt-4 border-t text-[13px] space-y-3 ${lt?"border-[var(--line)]":"border-[var(--line)]"}`}>
+              <div><div className={`font-mono text-[11.5px] uppercase ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Academic Info:","একাডেমিক তথ্য:",lang)}</div><div className={`mt-1 ${lt?"text-[var(--ink-2)]":"text-[var(--muted)]"}`}>{profile.personalDetails.academicStatus[lang]} ({profile.personalDetails.department[lang]} Dept, {profile.personalDetails.university[lang]})</div></div>
+              <div><div className={`font-mono text-[11.5px] uppercase ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Present Address:","বর্তমান ঠিকানা:",lang)}</div><div className={`mt-1 ${lt?"text-[var(--ink-2)]":"text-[var(--muted)]"}`}>{profile.personalDetails.presentAddress[lang]}</div></div>
+              <div><div className={`font-mono text-[11.5px] uppercase ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Permanent Address:","স্থায়ী ঠিকানা:",lang)}</div><div className={`mt-1 ${lt?"text-[var(--ink-2)]":"text-[var(--muted)]"}`}>{profile.personalDetails.permanentAddress[lang]}</div></div>
             </div>
           </MagicCard>
         </div>
         <div className="space-y-6">
           {/* Education Section */}
           <div className={`p-6 rounded-[22px] border relative overflow-hidden transition-all duration-300 ${
-            lt ? "bg-white/40 border-[#e5e0d4] shadow-sm" : "bg-black/30 border-white/[0.08] backdrop-blur-md"
+            lt ? "bg-white/40 border-[var(--line)] shadow-sm" : "bg-black/30 border-[var(--line)] backdrop-blur-md"
           }`}>
             <div className="flex items-center gap-2.5 mb-6">
-              <div className={`p-2 rounded-lg ${lt ? "bg-[#e7b84b]/10 text-[#a0782e]" : "bg-[#e7b84b]/20 text-[#e4c274]"}`}>
+              <div className={`p-2 rounded-lg ${lt ? "bg-[var(--ink)]/10 text-[var(--accent)]" : "bg-[var(--ink)]/20 text-[var(--accent)]"}`}>
                 <GraduationCap size={20} />
               </div>
-              <div className={`text-[13px] font-mono tracking-wider uppercase ${lt ? "text-[#a0782e]" : "text-[#e4c274]"}`}>
+              <div className={`text-[13px] font-mono tracking-wider uppercase ${lt ? "text-[var(--accent)]" : "text-[var(--accent)]"}`}>
                 {t("EDUCATION", "শিক্ষাগত যোগ্যতা", lang)}
               </div>
             </div>
 
-            <div className="relative pl-5 border-l-2 border-dashed border-[#e7b84b]/30 space-y-6 ml-3">
+            <div className="relative pl-5 border-l-2 border-dashed border-[var(--accent)]/30 space-y-6 ml-3">
               {education.map((ed, idx) => (
                 <motion.div
                   key={`${ed.school}-${ed.period}`}
@@ -764,28 +707,28 @@ function AboutPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
                   {/* Outer dot indicator */}
                   <div className={`absolute -left-[30px] top-1.5 w-4.5 h-4.5 rounded-full border-2 transition-all duration-300 flex items-center justify-center ${
                     lt 
-                      ? "bg-white border-[#a0782e] group-hover:bg-[#a0782e]" 
-                      : "bg-[#12121b] border-[#e4c274] group-hover:bg-[#e4c274]"
+                      ? "bg-white border-[var(--accent)] group-hover:bg-[var(--accent)]" 
+                      : "bg-[var(--surface)] border-[#e4c274] group-hover:bg-[#e4c274]"
                   }`}>
                     <div className="w-1.5 h-1.5 rounded-full bg-current opacity-60" />
                   </div>
 
                   <div className={`p-4 rounded-[14px] border transition-all duration-300 ${
                     lt 
-                      ? "bg-white/60 border-[#e5e0d4]/60 group-hover:border-[#a0782e]/40 group-hover:shadow-md" 
-                      : "bg-white/[0.02] border-white/[0.04] group-hover:border-white/[0.12] group-hover:bg-white/[0.04] group-hover:shadow-[0_8px_30px_rgb(0,0,0,0.2)]"
+                      ? "bg-white/60 border-[var(--line)]/60 group-hover:border-[var(--accent)]/40 group-hover:shadow-md" 
+                      : "bg-white/[0.02] border-white/[0.04] group-hover:border-[var(--line-strong)] group-hover:bg-[var(--surface-2)] group-hover:shadow-[0_8px_30px_rgb(0,0,0,0.2)]"
                   }`}>
                     <div className={`text-[16px] font-[650] tracking-tight leading-snug transition-colors duration-300 ${
-                      lt ? "text-[#1a1a1f] group-hover:text-[#a0782e]" : "text-[#e8e9ef] group-hover:text-[#e4c274]"
+                      lt ? "text-[var(--ink)] group-hover:text-[var(--accent)]" : "text-[var(--ink)] group-hover:text-[var(--accent)]"
                     }`}>
                       {ed.degree[lang]}
                     </div>
-                    <div className={`text-[13.5px] font-[550] mt-1 ${lt ? "text-[#a0782e]" : "text-[#d5b96f]"}`}>
+                    <div className={`text-[13.5px] font-[550] mt-1 ${lt ? "text-[var(--accent)]" : "text-[var(--accent)]"}`}>
                       {ed.school}
                     </div>
-                    <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 mt-2 text-[12.5px] ${lt ? "text-[#8a8278]" : "text-[#a9aebd]"}`}>
+                    <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 mt-2 text-[12.5px] ${lt ? "text-[var(--muted)]" : "text-[var(--muted)]"}`}>
                       <span className={`px-2 py-0.5 rounded-md text-[11px] font-[600] ${
-                        lt ? "bg-black/5 text-[#5a5449]" : "bg-white/5 text-[#ccd0dc]"
+                        lt ? "bg-black/5 text-[var(--muted)]" : "bg-[var(--surface-2)] text-[var(--muted)]"
                       }`}>
                         {ed.period}
                       </span>
@@ -805,13 +748,13 @@ function AboutPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
           {/* Achievements Section */}
           <SectionWrapper enabled={sectionVisibility.achievements} data={achievements}>
             <div className={`p-6 rounded-[22px] border relative overflow-hidden transition-all duration-300 ${
-              lt ? "bg-white/40 border-[#e5e0d4] shadow-sm" : "bg-black/30 border-white/[0.08] backdrop-blur-md"
+              lt ? "bg-white/40 border-[var(--line)] shadow-sm" : "bg-black/30 border-[var(--line)] backdrop-blur-md"
             }`}>
               <div className="flex items-center gap-2.5 mb-6">
-                <div className={`p-2 rounded-lg ${lt ? "bg-[#e7b84b]/10 text-[#a0782e]" : "bg-[#e7b84b]/20 text-[#e4c274]"}`}>
+                <div className={`p-2 rounded-lg ${lt ? "bg-[var(--ink)]/10 text-[var(--accent)]" : "bg-[var(--ink)]/20 text-[var(--accent)]"}`}>
                   <Award size={20} />
                 </div>
-                <div className={`text-[13px] font-mono tracking-wider uppercase ${lt ? "text-[#a0782e]" : "text-[#e4c274]"}`}>
+                <div className={`text-[13px] font-mono tracking-wider uppercase ${lt ? "text-[var(--accent)]" : "text-[var(--accent)]"}`}>
                   {t("ACHIEVEMENTS", "অর্জনসমূহ", lang)}
                 </div>
               </div>
@@ -827,17 +770,17 @@ function AboutPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
                     whileHover={{ scale: 1.015, x: 4 }}
                     className={`flex items-start gap-3.5 p-4 rounded-[14px] border transition-all duration-300 cursor-default group ${
                       lt
-                        ? "bg-white/60 border-[#e5e0d4]/60 hover:border-[#a0782e]/40 hover:bg-white hover:shadow-sm"
-                        : "bg-white/[0.02] border-white/[0.04] hover:border-white/[0.12] hover:bg-white/[0.04] hover:shadow-[0_8px_30px_rgb(0,0,0,0.15)]"
+                        ? "bg-white/60 border-[var(--line)]/60 hover:border-[var(--accent)]/40 hover:bg-white hover:shadow-sm"
+                        : "bg-white/[0.02] border-white/[0.04] hover:border-[var(--line-strong)] hover:bg-[var(--surface-2)] hover:shadow-[0_8px_30px_rgb(0,0,0,0.15)]"
                     }`}
                   >
                     <div className={`p-2 rounded-lg transition-transform duration-300 group-hover:rotate-12 ${
-                      lt ? "bg-[#e7b84b]/8 text-[#a0782e]" : "bg-[#e7b84b]/12 text-[#e4c274]"
+                      lt ? "bg-[var(--ink)]/8 text-[var(--accent)]" : "bg-[var(--ink)]/12 text-[var(--accent)]"
                     }`}>
                       <Star size={16} className="fill-current" />
                     </div>
                     <div className={`text-[14px] leading-relaxed transition-colors duration-300 ${
-                      lt ? "text-[#3a3730] group-hover:text-[#1a1a1f]" : "text-[#ccd0dc] group-hover:text-[#e8e9ef]"
+                      lt ? "text-[var(--ink-2)] group-hover:text-[var(--ink)]" : "text-[var(--muted)] group-hover:text-[var(--ink)]"
                     }`}>
                       {a[lang]}
                     </div>
@@ -858,7 +801,7 @@ function AboutPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
                 : "bg-emerald-500/5 border-emerald-500/10 hover:border-emerald-500/20"
             }`}
           >
-            <span className="w-2.5 h-2.5 rounded-full bg-[#5bd07a] shadow-[0_0_14px_rgba(91,208,122,.6)] animate-pulse" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#3f9d5a] shadow-[0_0_14px_rgba(91,208,122,.6)] animate-pulse" />
             <span className={`text-[13.5px] font-[550] ${lt ? "text-[#3d7a3d]" : "text-[#c5d9c7]"}`}>
               {t("Open to work | Remote / Hybrid | GMT+6", "কাজের জন্য উন্মুক্ত | রিমোট / হাইব্রিড | GMT+6", lang)}
             </span>
@@ -881,11 +824,11 @@ function ExperiencePage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
             <motion.div key={ex.id} initial={{opacity:0, y:18}} whileInView={{opacity:1, y:0}} viewport={{once:true}} transition={{duration:.44, delay:i*0.07}}
               className={`relative md:w-[calc(50%-34px)] ${i%2===0 ? 'md:mr-auto' : 'md:ml-auto'}`}>
               <MagicCard>
-                <div className="text-[11.5px] font-mono text-[#e6c474]">{ex.period} | {ex.location}</div>
+                <div className="text-[11.5px] font-mono text-[var(--accent)]">{ex.period} | {ex.location}</div>
                 <div className="text-[18.5px] font-[700] mt-[6px]">{ex.role[lang]}</div>
-                <div className="text-[14px] text-[#d5b96f]">{ex.company}</div>
+                <div className="text-[14px] text-[var(--accent)]">{ex.company}</div>
                 <ul className="mt-3 space-y-[7px] text-[13.8px] list-disc pl-5">{ex.bullets[lang].map((b:string, bi:number)=><li key={bi}>{b}</li>)}</ul>
-                <div className="flex flex-wrap gap-2 mt-4">{(ex.tags || []).map(tg=> <span key={tg} className="text-[11px] px-[10px] py-[4px] rounded-full bg-white/[0.05] border border-white/[0.08] text-[#ddc08a]">{tg}</span>)}</div>
+                <div className="flex flex-wrap gap-2 mt-4">{(ex.tags || []).map(tg=> <span key={tg} className="text-[11px] px-[10px] py-[4px] rounded-full bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]">{tg}</span>)}</div>
               </MagicCard>
             </motion.div>
           ))}
@@ -906,14 +849,14 @@ function SkillsPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
       <div className="max-w-6xl mx-auto px-5 md:px-8 mt-8">
         <div className="flex gap-2 mb-7 text-[13px]">
           {([["all",t("All","সব",lang)],["dev",t("Technical","টেকনিক্যাল",lang)],["design",t("Design","ডিজাইন",lang)]] as const).map(([k,label])=>(
-            <button key={k} onClick={()=>setCat(k as any)} className={`px-4 py-[9px] rounded-full border ${cat===k?(lt?"border-[#dbc897] bg-[#f9f2e2] text-[#8a6b2b]":"border-yellow-500/50 bg-yellow-500/7 text-[#f6d78a]"):(lt?"border-[#e5e0d4] text-[#7a7366]":"border-white/[0.11] text-[#b9beca]")}`}>{label}</button>
+            <button key={k} onClick={()=>setCat(k as any)} className={`px-4 py-[9px] rounded-full border ${cat===k?(lt?"border-[var(--line)] bg-[var(--surface-2)] text-[var(--accent)]":"border-yellow-500/50 bg-yellow-500/7 text-[var(--accent)]"):(lt?"border-[var(--line)] text-[var(--muted)]":"border-[var(--line)] text-[#b9beca]")}`}>{label}</button>
           ))}
         </div>
         <div className="grid md:grid-cols-2 gap-5">
           {filtered.map(s=>(
-            <div key={s.name} className={`rounded-[16px] px-5 py-4 ${lt?"bg-white/80 border border-[#e5e0d4]":"glass"}`}>
-              <div className="flex items-center justify-between text-[14px]"><div className="font-[550]">{s.name}</div><div className={`font-mono text-[12.5px] ${lt?"text-[#a0782e]":"text-[#d8ba73]"}`}>{s.level}%</div></div>
-              <div className={`h-[8px] rounded-full mt-3 overflow-hidden ${lt?"bg-[#e5e0d4]":"bg-white/[0.07]"}`}>
+            <div key={s.name} className={`rounded-[16px] px-5 py-4 ${lt?"bg-[var(--surface)] border border-[var(--line)]":"glass"}`}>
+              <div className="flex items-center justify-between text-[14px]"><div className="font-[550]">{s.name}</div><div className={`font-mono text-[12.5px] ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{s.level}%</div></div>
+              <div className={`h-[8px] rounded-full mt-3 overflow-hidden ${lt?"bg-[var(--line)]":"bg-white/[0.07]"}`}>
                 <motion.div initial={{width:0}} whileInView={{width: `${s.level}%`}} viewport={{once:true}} transition={{duration:1.1, ease:"easeOut"}}
                   className="h-full rounded-full" style={{background:"linear-gradient(90deg,#f7d98a,#d9a43d)"}}/>
               </div>
@@ -921,9 +864,9 @@ function SkillsPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
           ))}
         </div>
         <div className="mt-10">
-          <div className={`text-[12px] font-mono mb-3 ${lt?"text-[#a0782e]":"text-[#e4c274]"}`}>{t("TOOLBELT","টুলসমূহ",lang)}</div>
+          <div className={`text-[12px] font-mono mb-3 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("TOOLBELT","টুলসমূহ",lang)}</div>
           <div className="flex flex-wrap gap-[10px]">
-            {tools.map(tl=> <span key={tl} className={`px-[13px] py-[8px] rounded-full text-[12.8px] transition-colors ${lt?"bg-[#f0e6cf] text-[#6b5328] border border-[#dbc897]":"glass text-[#d0d3dc] hover:border-yellow-500/30"}`}>{tl}</span>)}
+            {tools.map(tl=> <span key={tl} className={`px-[13px] py-[8px] rounded-full text-[12.8px] transition-colors ${lt?"bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]":"glass text-[var(--muted)] hover:border-yellow-500/30"}`}>{tl}</span>)}
           </div>
         </div>
       </div>
@@ -940,30 +883,30 @@ function ProjectsPage({lang,setLang,onSelectProject}:{lang:Lang,setLang:(l:Lang)
     <PageShell bg={bgMap["/projects"]} lang={lang} setLang={setLang} title={t("Projects","প্রজেক্ট",lang)} subtitle={t("Portfolio | Open Source","পোর্টফোলিও | ওপেন সোর্স",lang)}>
       <div className="max-w-6xl mx-auto px-5 md:px-8 mt-6">
         <div className="flex gap-2 mb-7 text-[13.5px]">
-          <button onClick={()=>setTab("projects")} className={`px-5 py-[9px] rounded-full border font-[550] ${tab==="projects"?(lt?"border-[#dbc897] bg-[#f9f2e2] text-[#8a6b2b]":"border-yellow-500/50 bg-yellow-500/7 text-[#f6d78a]"):(lt?"border-[#e5e0d4] text-[#7a7366]":"border-white/[0.11] text-[#bdc2ce]")}`}>{t("Projects","প্রজেক্ট",lang)}</button>
-          <button onClick={()=>setTab("github")} className={`px-5 py-[9px] rounded-full border font-[550] ${tab==="github"?(lt?"border-[#dbc897] bg-[#f9f2e2] text-[#8a6b2b]":"border-yellow-500/50 bg-yellow-500/7 text-[#f6d78a]"):(lt?"border-[#e5e0d4] text-[#7a7366]":"border-white/[0.11] text-[#bdc2ce]")}`}>{t("GitHub Stats","গিটহাব পরিসংখ্যান",lang)}</button>
+          <button onClick={()=>setTab("projects")} className={`px-5 py-[9px] rounded-full border font-[550] ${tab==="projects"?(lt?"border-[var(--line)] bg-[var(--surface-2)] text-[var(--accent)]":"border-yellow-500/50 bg-yellow-500/7 text-[var(--accent)]"):(lt?"border-[var(--line)] text-[var(--muted)]":"border-[var(--line)] text-[var(--muted)]")}`}>{t("Projects","প্রজেক্ট",lang)}</button>
+          <button onClick={()=>setTab("github")} className={`px-5 py-[9px] rounded-full border font-[550] ${tab==="github"?(lt?"border-[var(--line)] bg-[var(--surface-2)] text-[var(--accent)]":"border-yellow-500/50 bg-yellow-500/7 text-[var(--accent)]"):(lt?"border-[var(--line)] text-[var(--muted)]":"border-[var(--line)] text-[var(--muted)]")}`}>{t("GitHub Stats","গিটহাব পরিসংখ্যান",lang)}</button>
         </div>
         {tab==="projects" && (
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
             {projects.map(pr=>(
               <div key={pr.id} className="cursor-pointer" onClick={() => onSelectProject(pr)}>
                 <MagicCard className="group h-full">
-                  <div className={`aspect-[16/9.7] rounded-[14px] relative overflow-hidden ${lt?"bg-[#f0e6cf] border border-[#e5e0d4]":"bg-[#10111a] border border-white/[0.07]"}`}>
+                  <div className={`aspect-[16/9.7] rounded-[14px] relative overflow-hidden ${lt?"bg-[var(--surface-2)] border border-[var(--line)]":"bg-[var(--surface)] border border-[var(--line)]"}`}>
                     {pr.img && <img src={pr.img} alt={pr.title[lang]} loading="lazy" decoding="async" className="absolute inset-0 w-full h-full object-cover transition-transform group-hover:scale-105" />}
                     <div className="absolute inset-0 opacity-[.28]" style={{background:"linear-gradient(125deg, rgba(231,184,75,.22), transparent 55%)"}}/>
-                    <div className={`absolute top-3 left-3 text-[11px] font-mono px-2 py-[4px] rounded-full ${lt?"bg-white/60 border border-[#dbc897] text-[#8a6b2b]":"bg-black/40 border border-white/[0.10] text-[#e8cd8a]"}`}>{pr.year}</div>
-                    <div className="absolute bottom-3 right-3"><ArrowUpRight size={17} className="text-[#e7c77a] opacity-80 group-hover:translate-x-[2px] group-hover:-translate-y-[2px] transition-transform"/></div>
+                    <div className={`absolute top-3 left-3 text-[11px] font-mono px-2 py-[4px] rounded-full ${lt?"bg-white/60 border border-[var(--line)] text-[var(--accent)]":"bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]"}`}>{pr.year}</div>
+                    <div className="absolute bottom-3 right-3"><ArrowUpRight size={17} className="text-[var(--accent)] opacity-80 group-hover:translate-x-[2px] group-hover:-translate-y-[2px] transition-transform"/></div>
                   </div>
                   <div className="mt-[14px] text-[17px] font-[650] tracking-[-0.011em]">{pr.title[lang]}</div>
-                  <div className={`text-[13.5px] mt-[6px] leading-relaxed ${lt?"text-[#7a7366]":"text-[#aeb3c0]"}`}>{pr.blurb[lang]}</div>
-                  <div className="flex flex-wrap gap-[7px] mt-[12px]">{(pr.tags || []).map(tag=><span key={tag} className={`text-[11px] px-[9px] py-[4px] rounded-full ${lt?"bg-[#f0e6cf] text-[#8a6b2b] border border-[#dbc897]":"bg-white/[0.045] border border-white/[0.076] text-[#d0b67f]"}`}>{tag}</span>)}</div>
+                  <div className={`text-[13.5px] mt-[6px] leading-relaxed ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{pr.blurb[lang]}</div>
+                  <div className="flex flex-wrap gap-[7px] mt-[12px]">{(pr.tags || []).map(tag=><span key={tag} className={`text-[11px] px-[9px] py-[4px] rounded-full ${lt?"bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]":"bg-[var(--surface-2)] border border-white/[0.076] text-[var(--accent)]"}`}>{tag}</span>)}</div>
                 </MagicCard>
               </div>
             ))}
           </div>
         )}
         {tab==="github" && (
-          <Suspense fallback={<div className="glass rounded-[18px] p-8 text-center text-[13px] text-[#8d919e]">Loading GitHub stats…</div>}>
+          <Suspense fallback={<div className="glass rounded-[18px] p-8 text-center text-[13px] text-[var(--muted)]">Loading GitHub stats…</div>}>
             <GitHubLiveStats lang={lang} light={lt} />
           </Suspense>
         )}
@@ -982,15 +925,15 @@ function BlogPage({lang,setLang,onSelectBlog}:{lang:Lang,setLang:(l:Lang)=>void,
           <div key={post.slug} className="cursor-pointer" onClick={() => onSelectBlog(post)}>
             <MagicCard className="h-full">
               {post.image && (
-                <div className="aspect-[16/10] w-full overflow-hidden rounded-[12px] border border-white/[0.08] mb-3 bg-black/20">
+                <div className="aspect-[16/10] w-full overflow-hidden rounded-[12px] border border-[var(--line)] mb-3 bg-[var(--surface-2)]">
                   <img src={post.image} alt={post.title[lang]} loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-500" />
                 </div>
               )}
-              <div className="text-[11px] font-mono text-[#dabe75]">{post.date} | {post.read}</div>
+              <div className="text-[11px] font-mono text-[var(--accent)]">{post.date} | {post.read}</div>
               <div className="text-[18px] font-[650] mt-2 leading-snug tracking-[-0.011em]">{post.title[lang]}</div>
-              <div className="text-[13.4px] text-[#aeb3c0] mt-2 line-clamp-3">{post.excerpt[lang]}</div>
+              <div className="text-[13.4px] text-[var(--muted)] mt-2 line-clamp-3">{post.excerpt[lang]}</div>
               <div className="flex flex-wrap gap-1.5 mt-4">
-                {(post.tags || []).map(tg=><span key={tg} className="text-[10px] px-2.5 py-[3px] rounded-full bg-white/[0.05] border border-white/[0.08] text-[#d8bc7d]">{tg}</span>)}
+                {(post.tags || []).map(tg=><span key={tg} className="text-[10px] px-2.5 py-[3px] rounded-full bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]">{tg}</span>)}
               </div>
             </MagicCard>
           </div>
@@ -1009,16 +952,16 @@ function BlogDetail({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
       <article className="max-w-3xl mx-auto px-5 md:px-8 mt-8">
         <MagicCard>
           {post.image && (
-            <div className="aspect-[16/9] w-full overflow-hidden rounded-[14px] border border-white/[0.08] mb-6 bg-black/20">
+            <div className="aspect-[16/9] w-full overflow-hidden rounded-[14px] border border-[var(--line)] mb-6 bg-[var(--surface-2)]">
               <img src={post.image} alt={post.title[lang]} decoding="async" className="w-full h-full object-cover" />
             </div>
           )}
           <div className="text-[15.5px] leading-relaxed whitespace-pre-wrap space-y-4">
             {post.content ? post.content[lang] : post.excerpt[lang]}
           </div>
-          <div className="flex flex-wrap gap-2 mt-6 text-[11.5px]">{(post.tags || []).map(tg=><span key={tg} className="px-3 py-[5px] rounded-full bg-white/[0.045] border border-white/[0.08] text-[#dec58a]">{tg}</span>)}</div>
+          <div className="flex flex-wrap gap-2 mt-6 text-[11.5px]">{(post.tags || []).map(tg=><span key={tg} className="px-3 py-[5px] rounded-full bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]">{tg}</span>)}</div>
         </MagicCard>
-        <div className="mt-5 text-[13px]"><Link to="/blog" className="hover:text-[#f0cf89]">{t("Back to blog","ব্লগে ফিরুন",lang)}</Link></div>
+        <div className="mt-5 text-[13px]"><Link to="/blog" className="hover:text-[var(--accent)]">{t("Back to blog","ব্লগে ফিরুন",lang)}</Link></div>
       </article>
     </PageShell>
   )
@@ -1036,9 +979,9 @@ function TestimonialsPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
         <div className="grid md:grid-cols-2 gap-5">
           {testimonials.map((tm,i)=>(
             <MagicCard key={i}>
-              <div className="flex gap-1 text-[#f1ce7b] mb-3">{Array.from({length:5}).map((_,k)=><Star key={k} size={14} fill="#f1ce7b"/>)}</div>
+              <div className="flex gap-1 text-[var(--accent)] mb-3">{Array.from({length:5}).map((_,k)=><Star key={k} size={14} fill="#f1ce7b"/>)}</div>
               <div className="text-[15.4px] leading-relaxed">"{tm.text[lang]}"</div>
-              <div className={`mt-4 text-[13.4px] ${lt?"text-[#7a7366]":"text-[#aeb3c0]"}`}>{tm.name} — <span className={lt?"text-[#a0782e]":"text-[#e5c576]"}>{tm.role[lang]}</span></div>
+              <div className={`mt-4 text-[13.4px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{tm.name} — <span className={lt?"text-[var(--accent)]":"text-[var(--accent)]"}>{tm.role[lang]}</span></div>
             </MagicCard>
           ))}
         </div>
@@ -1049,22 +992,22 @@ function TestimonialsPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
             <div className="grid md:grid-cols-2 gap-5">
               {recommendations.map((r)=>(
                 <div key={r.name} className="rounded-[20px]">
-                  <div className={`rounded-[20px] p-[20px] ${lt?"bg-white/80 border border-[#e5e0d4]":"glass"}`}>
+                  <div className={`rounded-[20px] p-[20px] ${lt?"bg-[var(--surface)] border border-[var(--line)]":"glass"}`}>
                     <div className="flex items-center gap-3">
                       {r.avatar ? (
-                        <img src={r.avatar} alt={r.name} loading="lazy" decoding="async" className="w-12 h-12 rounded-full object-cover border border-[#e7b84b]/30" />
+                        <img src={r.avatar} alt={r.name} loading="lazy" decoding="async" className="w-12 h-12 rounded-full object-cover border border-[var(--accent)]/30" />
                       ) : (
-                        <div className={`w-12 h-12 rounded-full flex items-center justify-center text-[13px] font-[700] ${lt?"bg-[#f0e6cf] border border-[#dbc897] text-[#8a6b2b]":"gold-ring bg-[#14141f]"}`}>
+                        <div className={`w-12 h-12 rounded-full flex items-center justify-center text-[13px] font-[700] ${lt?"bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]":"gold-ring bg-[#14141f]"}`}>
                           {r.name.split(" ").map(n=>n[0]).join("").slice(0,2)}
                         </div>
                       )}
-                      <div><div className="font-[610]">{r.name}</div><div className={`text-[12.5px] ${lt?"text-[#8a8278]":"text-[#a9aebd]"}`}>{r.designation} | {r.company}</div></div>
+                      <div><div className="font-[610]">{r.name}</div><div className={`text-[12.5px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{r.designation} | {r.company}</div></div>
                     </div>
-                    <div className={`text-[11.7px] mt-3 ${lt?"text-[#a0782e]":"text-[#dec283]"}`}>{r.relationship[lang]} | {r.date}</div>
+                    <div className={`text-[11.7px] mt-3 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{r.relationship[lang]} | {r.date}</div>
                     <div className="text-[14.3px] leading-relaxed mt-3">"{r.text[lang]}"</div>
                     <div className="flex items-center justify-between mt-4 text-[12.4px]">
-                      <div className="flex gap-[3px] text-[#f1ce7b]">{Array.from({length:r.rating}).map((_,i)=><Star key={i} size={13} fill="#f1ce7b"/>)}</div>
-                      <a href={r.linkedin} target="_blank" rel="noreferrer" className={`flex items-center gap-1 ${lt?"text-[#a0782e]":"text-[#e6c573]"}`}>{t("Verify","যাচাই",lang)} <ArrowUpRight size={13}/></a>
+                      <div className="flex gap-[3px] text-[var(--accent)]">{Array.from({length:r.rating}).map((_,i)=><Star key={i} size={13} fill="#f1ce7b"/>)}</div>
+                      <a href={r.linkedin} target="_blank" rel="noreferrer" className={`flex items-center gap-1 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("Verify","যাচাই",lang)} <ArrowUpRight size={13}/></a>
                     </div>
                   </div>
                 </div>
@@ -1281,7 +1224,7 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
       }
     })
   }
-  const inputCls = `w-full mt-[6px] px-4 h-[46px] rounded-[12px] outline-none cursor-text ${lt?"bg-[#f5f3ee] border border-[#e5e0d4] focus:border-[#dbc897] text-[#1a1a1f] caret-amber-600":"bg-black/22 border border-white/[0.11] focus:border-yellow-500/40 text-[#e8e9ef] caret-[#e7b84b]"}`
+  const inputCls = `w-full mt-[6px] px-4 h-[46px] rounded-[12px] outline-none cursor-text ${lt?"bg-[var(--surface-2)] border border-[var(--line)] focus:border-[var(--line)] text-[var(--ink)] caret-amber-600":"bg-[var(--surface)] border border-[var(--line)] focus:border-yellow-500/40 text-[var(--ink)] caret-[#e7b84b]"}`
   return (
     <PageShell bg={bgMap["/contact"]} lang={lang} setLang={setLang} title={t("Contact","যোগাযোগ",lang)} subtitle={t("Get in Touch | Hire Me | Send a Message","যোগাযোগ করুন | নিয়োগ | মেসেজ পাঠান",lang)}>
       <div className="max-w-6xl mx-auto px-5 md:px-8 mt-8">
@@ -1289,9 +1232,9 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
         {/* Social & Quick Contact - Category-wise Animated Grid */}
         <div className="mb-10">
           <div className="flex items-center gap-3 mb-6">
-            <div className="h-[1px] flex-1 bg-white/[0.08]"/>
-            <div className={`text-[12px] font-mono tracking-widest ${lt?"text-[#a0782e]":"text-[#e7c879]"}`}>{t("CONNECT WITH ME","আমার সাথে সংযোগ করুন",lang)}</div>
-            <div className="h-[1px] flex-1 bg-white/[0.08]"/>
+            <div className="h-[1px] flex-1 bg-[var(--surface-2)]"/>
+            <div className={`text-[12px] font-mono tracking-widest ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("CONNECT WITH ME","আমার সাথে সংযোগ করুন",lang)}</div>
+            <div className="h-[1px] flex-1 bg-[var(--surface-2)]"/>
           </div>
 
           {/* Category-wise social links — fast hover, lightweight */}
@@ -1315,9 +1258,9 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
                   return (
                     <div key={cat.key}>
                       <div className="flex items-center gap-2 mb-3">
-                        <Icon size={13} className={lt ? "text-[#a0782e]" : "text-[#e7b84b]"}/>
-                        <span className={`text-[11.5px] font-[620] tracking-wide uppercase ${lt ? "text-[#7a6f5a]" : "text-[#9aa0ad]"}`}>{catLabel(cat)}</span>
-                        <div className={`flex-1 h-[1px] ${lt ? "bg-[#e5e0d4]/60" : "bg-white/[0.05]"}`}/>
+                        <Icon size={13} className={lt ? "text-[var(--accent)]" : "text-[var(--accent)]"}/>
+                        <span className={`text-[11.5px] font-[620] tracking-wide uppercase ${lt ? "text-[var(--muted)]" : "text-[var(--muted)]"}`}>{catLabel(cat)}</span>
+                        <div className={`flex-1 h-[1px] ${lt ? "bg-[var(--line)]/60" : "bg-[var(--surface-2)]"}`}/>
                       </div>
                       <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-3">
                         {items.map((s, idx) => (
@@ -1333,15 +1276,15 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
                             whileHover={{ y: -6, scale: 1.08, rotate: Math.sin(idx) * 2 }}
                             whileTap={{ scale: 0.96 }}
                             title={`${s.name}: ${s.handle}`}
-                            className={`group relative flex flex-col items-center justify-center gap-1.5 py-4 px-2 rounded-[16px] cursor-pointer transition-[border-color] duration-200 ${lt?"bg-white border border-[#e5e0d4] hover:border-[#dbc897]":"glass hover:border-yellow-500/30"}`}
+                            className={`group relative flex flex-col items-center justify-center gap-1.5 py-4 px-2 rounded-[16px] cursor-pointer transition-[border-color] duration-200 ${lt?"bg-white border border-[var(--line)] hover:border-[var(--line)]":"glass hover:border-yellow-500/30"}`}
                           >
                             <div
-                              className={`w-11 h-11 rounded-full flex items-center justify-center transition-transform duration-200 group-hover:scale-110 overflow-hidden ${lt?"bg-[#f0e6cf]":"bg-white/[0.06]"}`}
+                              className={`w-11 h-11 rounded-full flex items-center justify-center transition-transform duration-200 group-hover:scale-110 overflow-hidden ${lt?"bg-[var(--surface-2)]":"bg-[var(--surface-2)]"}`}
                               style={{color: s.color || "#e7b84b"}}
                             >
                               <SocialIcon name={s.name} size={20} customLogo={s.customLogo}/>
                             </div>
-                            <div className={`text-[10.5px] font-[600] tracking-wide text-center ${lt?"text-[#5a5449] group-hover:text-[#8a6b2b]":"text-[#c8cad4] group-hover:text-white"}`}>{s.name}</div>
+                            <div className={`text-[10.5px] font-[600] tracking-wide text-center ${lt?"text-[var(--muted)] group-hover:text-[var(--accent)]":"text-[var(--muted)] group-hover:text-white"}`}>{s.name}</div>
                           </motion.a>
                         ))}
                       </div>
@@ -1355,19 +1298,19 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
           {(profile.email || profile.phone) && (
             <div className={`grid gap-4 mt-5 ${profile.email && profile.phone ? "sm:grid-cols-2" : "sm:grid-cols-1"}`}>
               {profile.email && profile.email.trim() && (
-                <a href={`mailto:${profile.email}`} className={`flex items-center gap-3 px-5 py-4 rounded-[16px] transition hover:scale-[1.01] ${lt?"bg-white border border-[#e5e0d4]":"glass"}`}>
-                  <div className={`w-10 h-10 rounded-full flex items-center justify-center ${lt?"bg-[#f0e6cf] text-[#8a6b2b]":"bg-yellow-500/10 text-[#f0cf89]"}`}><Mail size={18}/></div>
+                <a href={`mailto:${profile.email}`} className={`flex items-center gap-3 px-5 py-4 rounded-[16px] transition hover:scale-[1.01] ${lt?"bg-white border border-[var(--line)]":"glass"}`}>
+                  <div className={`w-10 h-10 rounded-full flex items-center justify-center ${lt?"bg-[var(--surface-2)] text-[var(--accent)]":"bg-yellow-500/10 text-[var(--accent)]"}`}><Mail size={18}/></div>
                   <div>
-                    <div className={`text-[11px] ${lt?"text-[#8a8278]":"text-[#9aa0ad]"}`}>{t("Send an Email","ইমেইল পাঠান",lang)}</div>
+                    <div className={`text-[11px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Send an Email","ইমেইল পাঠান",lang)}</div>
                     <div className="text-[13.5px] font-[550]">{profile.email}</div>
                   </div>
                 </a>
               )}
               {profile.phone && profile.phone.trim() && (
-                <a href={`tel:${profile.phone}`} className={`flex items-center gap-3 px-5 py-4 rounded-[16px] transition hover:scale-[1.01] ${lt?"bg-white border border-[#e5e0d4]":"glass"}`}>
-                  <div className={`w-10 h-10 rounded-full flex items-center justify-center ${lt?"bg-[#f0e6cf] text-[#8a6b2b]":"bg-yellow-500/10 text-[#f0cf89]"}`}><Phone size={18}/></div>
+                <a href={`tel:${profile.phone}`} className={`flex items-center gap-3 px-5 py-4 rounded-[16px] transition hover:scale-[1.01] ${lt?"bg-white border border-[var(--line)]":"glass"}`}>
+                  <div className={`w-10 h-10 rounded-full flex items-center justify-center ${lt?"bg-[var(--surface-2)] text-[var(--accent)]":"bg-yellow-500/10 text-[var(--accent)]"}`}><Phone size={18}/></div>
                   <div>
-                    <div className={`text-[11px] ${lt?"text-[#8a8278]":"text-[#9aa0ad]"}`}>{t("Call Now","কল করুন",lang)}</div>
+                    <div className={`text-[11px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Call Now","কল করুন",lang)}</div>
                     <div className="text-[13.5px] font-[550]">{profile.phone}</div>
                   </div>
                 </a>
@@ -1382,72 +1325,72 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
           <div className="space-y-6">
             <MagicCard>
               <div className="flex items-center gap-3 mb-4">
-                <span className="relative flex h-3 w-3"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#5bd07a] opacity-75"></span><span className="relative inline-flex rounded-full h-3 w-3 bg-[#5bd07a]"></span></span>
-                <div className="text-[15.7px] font-[610] text-[#5cc776]">{hireMe.status[lang]}</div>
+                <span className="relative flex h-3 w-3"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#3f9d5a] opacity-75"></span><span className="relative inline-flex rounded-full h-3 w-3 bg-[#3f9d5a]"></span></span>
+                <div className="text-[15.7px] font-[610] text-[#3f9d5a]">{hireMe.status[lang]}</div>
               </div>
-              <div className={`grid sm:grid-cols-2 gap-4 text-[13.4px] ${lt?"text-[#5a5449]":"text-[#c2c6d3]"}`}>
-                <div><div className={lt?"text-[#8a8278]":"text-[#8e93a2]"}>{t("Work Type","কাজের ধরন",lang)}</div><div className="mt-1">{hireMe.workType.join(" | ")}</div></div>
-                <div><div className={lt?"text-[#8a8278]":"text-[#8e93a2]"}>{t("Mode","মোড",lang)}</div><div className="mt-1">{hireMe.workMode.join(" | ")}</div></div>
-                <div><div className={lt?"text-[#8a8278]":"text-[#8e93a2]"}>{t("Notice","নোটিশ",lang)}</div><div className="mt-1">{hireMe.notice[lang]}</div></div>
-                <div><div className={lt?"text-[#8a8278]":"text-[#8e93a2]"}>{t("Timezone","টাইমজোন",lang)}</div><div className="mt-1">{hireMe.timezone}</div></div>
+              <div className={`grid sm:grid-cols-2 gap-4 text-[13.4px] ${lt?"text-[var(--muted)]":"text-[#c2c6d3]"}`}>
+                <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Work Type","কাজের ধরন",lang)}</div><div className="mt-1">{hireMe.workType.join(" | ")}</div></div>
+                <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Mode","মোড",lang)}</div><div className="mt-1">{hireMe.workMode.join(" | ")}</div></div>
+                <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Notice","নোটিশ",lang)}</div><div className="mt-1">{hireMe.notice[lang]}</div></div>
+                <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Timezone","টাইমজোন",lang)}</div><div className="mt-1">{hireMe.timezone}</div></div>
               </div>
               <div className="flex flex-wrap gap-2 mt-5">
-                {hireMe.stack.map(s=><span key={s} className={`text-[11.7px] px-[10px] py-[5px] rounded-full ${lt?"bg-[#f0e6cf] text-[#6b5328] border border-[#dbc897]":"bg-white/[.05] border border-white/[.08] text-[#e3c57b]"}`}>{s}</span>)}
+                {hireMe.stack.map(s=><span key={s} className={`text-[11.7px] px-[10px] py-[5px] rounded-full ${lt?"bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]":"bg-white/[.05] border border-white/[.08] text-[var(--accent)]"}`}>{s}</span>)}
               </div>
             </MagicCard>
             <SectionWrapper enabled={sectionVisibility.services} data={services}>
               <div className="grid md:grid-cols-2 gap-4">
                 {services.map(sv=>(
                   <MagicCard key={sv.title.en}>
-                    <div className={`text-[12px] font-mono ${lt?"text-[#a0782e]":"text-[#dec180]"}`}>{sv.time}</div>
+                    <div className={`text-[12px] font-mono ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{sv.time}</div>
                     <div className="text-[16px] font-[650] mt-1">{sv.title[lang]}</div>
-                    <div className={`text-[13px] mt-2 ${lt?"text-[#7a7366]":"text-[#aeb3c0]"}`}>{sv.desc[lang]}</div>
-                    <div className={`mt-3 text-[13px] ${lt?"text-[#a0782e]":"text-[#e7c979]"}`}>{sv.price}</div>
+                    <div className={`text-[13px] mt-2 ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{sv.desc[lang]}</div>
+                    <div className={`mt-3 text-[13px] ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{sv.price}</div>
                   </MagicCard>
                 ))}
               </div>
             </SectionWrapper>
             <MagicCard>
-              <div className={`text-[12px] font-mono mb-3 ${lt?"text-[#a0782e]":"text-[#e5c371]"}`}>{t("QUICK ACTIONS","দ্রুত যোগাযোগ",lang)}</div>
+              <div className={`text-[12px] font-mono mb-3 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("QUICK ACTIONS","দ্রুত যোগাযোগ",lang)}</div>
               <div className="space-y-3 text-[14px]">
-                <a href={hireMe.calendly} target="_blank" rel="noreferrer" className="flex items-center justify-between w-full px-4 py-[12px] rounded-[13px] bg-[#e7b84b] text-[#19151d] font-[630]"><span className="flex items-center gap-2"><Calendar size={16}/> {t("Schedule a Call","কল শিডিউল করুন",lang)}</span><ArrowUpRight size={16}/></a>
-                <a href={`https://wa.me/${hireMe.whatsapp}`} target="_blank" rel="noreferrer" className={`flex items-center justify-between w-full px-4 py-[12px] rounded-[13px] ${lt?"bg-white border border-[#e5e0d4]":"glass"}`}>{t("WhatsApp Now","হোয়াটসঅ্যাপ করুন",lang)} <ArrowUpRight size={16}/></a>
+                <a href={hireMe.calendly} target="_blank" rel="noreferrer" className="flex items-center justify-between w-full px-4 py-[12px] rounded-[13px] bg-[var(--ink)] text-[var(--ink)] font-[630]"><span className="flex items-center gap-2"><Calendar size={16}/> {t("Schedule a Call","কল শিডিউল করুন",lang)}</span><ArrowUpRight size={16}/></a>
+                <a href={`https://wa.me/${hireMe.whatsapp}`} target="_blank" rel="noreferrer" className={`flex items-center justify-between w-full px-4 py-[12px] rounded-[13px] ${lt?"bg-white border border-[var(--line)]":"glass"}`}>{t("WhatsApp Now","হোয়াটসঅ্যাপ করুন",lang)} <ArrowUpRight size={16}/></a>
               </div>
             </MagicCard>
           </div>
           {/* Right: Message Form */}
           <div>
             <MagicCard>
-              <div className={`text-[12px] font-mono mb-5 ${lt?"text-[#a0782e]":"text-[#e5c371]"}`}>{t("SEND A MESSAGE","মেসেজ পাঠান",lang)}</div>
+              <div className={`text-[12px] font-mono mb-5 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("SEND A MESSAGE","মেসেজ পাঠান",lang)}</div>
               {rateLimited ? (
                 <div className="py-10 text-center">
-                  <div className="text-[22px] font-[700] text-[#f29696]">{t("Too many messages","অনেক বেশি মেসেজ",lang)}</div>
-                  <div className={`mt-2 text-[14px] ${lt?"text-[#7a7366]":"text-[#b4b8c5]"}`}>{t("You can send up to 5 messages per hour. Please try later.","ঘণ্টায় সর্বোচ্চ ৫টি মেসেজ পাঠানো যায়। পরে চেষ্টা করুন।",lang)}</div>
+                  <div className="text-[22px] font-[700] text-[#b45454]">{t("Too many messages","অনেক বেশি মেসেজ",lang)}</div>
+                  <div className={`mt-2 text-[14px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("You can send up to 5 messages per hour. Please try later.","ঘণ্টায় সর্বোচ্চ ৫টি মেসেজ পাঠানো যায়। পরে চেষ্টা করুন।",lang)}</div>
                 </div>
               ) : !sent ? (
                 <form onSubmit={e=>{ e.preventDefault(); submit() }} className="space-y-4">
                   <div>
-                    <label className={`text-[12px] ${lt?"text-[#8a8278]":"text-[#a7acb9]"}`}>{t("Full Name","সম্পূর্ণ নাম",lang)} *</label>
+                    <label className={`text-[12px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Full Name","সম্পূর্ণ নাম",lang)} *</label>
                     <input required value={form.name} onChange={e=>handleChange("name",e.target.value)} className={inputCls} placeholder={t("Your full name","আপনার সম্পূর্ণ নাম",lang)} />
                   </div>
                   <div className="grid sm:grid-cols-2 gap-4">
                     <div>
-                      <label className={`text-[12px] ${lt?"text-[#8a8278]":"text-[#a7acb9]"}`}>{t("Email","ইমেইল",lang)} *</label>
+                      <label className={`text-[12px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Email","ইমেইল",lang)} *</label>
                       <input type="email" required value={form.email} onChange={e=>handleChange("email",e.target.value)} className={inputCls} placeholder={t("your@email.com","আপনার@ইমেইল.কম",lang)} />
                     </div>
                     <div>
-                      <label className={`text-[12px] ${lt?"text-[#8a8278]":"text-[#a7acb9]"}`}>{t("Phone Number","ফোন নম্বর",lang)}</label>
+                      <label className={`text-[12px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Phone Number","ফোন নম্বর",lang)}</label>
                       <input type="tel" value={form.phone} onChange={e=>handleChange("phone",e.target.value)} className={inputCls} placeholder="+880 1X XXX XXXXX" />
                     </div>
                   </div>
                   <div>
-                    <label className={`text-[12px] ${lt?"text-[#8a8278]":"text-[#a7acb9]"}`}>{t("Subject","বিষয়",lang)} *</label>
+                    <label className={`text-[12px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Subject","বিষয়",lang)} *</label>
                     <input required value={form.subject} onChange={e=>handleChange("subject",e.target.value)} className={inputCls} placeholder={t("Subject of your message","আপনার মেসেজের বিষয়",lang)} />
                   </div>
                   <div>
-                    <label className={`text-[12px] ${lt?"text-[#8a8278]":"text-[#a7acb9]"}`}>{t("Message","মেসেজ",lang)} *</label>
+                    <label className={`text-[12px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Message","মেসেজ",lang)} *</label>
                     <textarea required rows={5} value={form.message} onChange={e=>handleChange("message",e.target.value)}
-                      className={`w-full mt-[6px] px-4 py-3 rounded-[12px] outline-none cursor-text ${lt?"bg-[#f5f3ee] border border-[#e5e0d4] focus:border-[#dbc897] text-[#1a1a1f] caret-amber-600":"bg-black/22 border border-white/[0.11] focus:border-yellow-500/40 text-[#e8e9ef] caret-[#e7b84b]"}`}
+                      className={`w-full mt-[6px] px-4 py-3 rounded-[12px] outline-none cursor-text ${lt?"bg-[var(--surface-2)] border border-[var(--line)] focus:border-[var(--line)] text-[var(--ink)] caret-amber-600":"bg-[var(--surface)] border border-[var(--line)] focus:border-yellow-500/40 text-[var(--ink)] caret-[#e7b84b]"}`}
                       placeholder={t("Write your message here...","আপনার মেসেজ লিখুন...",lang)} />
                   </div>
                   <ShimmerButton className="w-full justify-center" onClick={undefined}>{sending ? <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin"/> : <Send size={15}/>} {sending ? t("Sending...","পাঠানো হচ্ছে...",lang) : t("Send Message","মেসেজ পাঠান",lang)}</ShimmerButton>
@@ -1455,8 +1398,8 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
               ) : (
                 <div className="py-10 text-center">
                   <div className="text-[24px] font-[700] gold-text">{t("Message sent!","মেসেজ পাঠানো হয়েছে!",lang)}</div>
-                  <div className={`mt-2 text-[14px] ${lt?"text-[#7a7366]":"text-[#b4b8c5]"}`}>{t("I usually reply within 6-12 hours.","সাধারণত ৬-১২ ঘণ্টার মধ্যে উত্তর দিই।",lang)}</div>
-                  <button onClick={()=>{setSent(false);setForm({name:"",email:"",phone:"",subject:"",message:""})}} className={`mt-5 px-5 py-2 rounded-full text-[13px] ${lt?"bg-[#f0e6cf] text-[#6b5328] border border-[#dbc897]":"glass text-[#f0cf89]"}`}>{t("Send another","আরেকটি পাঠান",lang)}</button>
+                  <div className={`mt-2 text-[14px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("I usually reply within 6-12 hours.","সাধারণত ৬-১২ ঘণ্টার মধ্যে উত্তর দিই।",lang)}</div>
+                  <button onClick={()=>{setSent(false);setForm({name:"",email:"",phone:"",subject:"",message:""})}} className={`mt-5 px-5 py-2 rounded-full text-[13px] ${lt?"bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]":"glass text-[var(--accent)]"}`}>{t("Send another","আরেকটি পাঠান",lang)}</button>
                 </div>
               )}
             </MagicCard>
@@ -1607,7 +1550,7 @@ function CvPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
         <MagicCard>
           <div className="text-[20px] font-[700]">{profile.name[lang]} — CV 2026</div>
           <div className={`text-[13.3px] mt-1`}>{profile.title[lang]}</div>
-          {count>0 && <div className="text-[12px] text-[#e7c979] font-mono mt-2">{count} {t("downloaded","বার ডাউনলোড হয়েছে",lang)}</div>}
+          {count>0 && <div className="text-[12px] text-[var(--accent)] font-mono mt-2">{count} {t("downloaded","বার ডাউনলোড হয়েছে",lang)}</div>}
           <div className="mt-6 grid sm:grid-cols-2 gap-3 text-[13.4px]">
             <div>• {t("B.Sc. Statistics — Khulna University","বি.এস.সি. পরিসংখ্যান — খুলনা বিশ্ববিদ্যালয়",lang)}</div>
             <div>• {t("Graphic & Brand Identity Designer","গ্রাফিক ও ব্র্যান্ড ডিজাইনার",lang)}</div>
@@ -1616,14 +1559,14 @@ function CvPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
           </div>
           <div className="flex flex-wrap gap-3 mt-6">
             <ShimmerButton onClick={() => handleDownload("designed")}>{t("Download CV","CV ডাউনলোড",lang)}</ShimmerButton>
-            <button onClick={() => handleDownload("ats")} className="px-4 h-10 rounded-full glass text-[13.4px] transition hover:bg-white/5">{t("Download ATS CV","ATS সিভি ডাউনলোড",lang)}</button>
-            <button onClick={() => setShowAtsModal(true)} className="px-4 h-10 rounded-full text-[13.4px] border border-white/10 hover:border-white/20 hover:bg-white/5 transition text-[#ccd0dc]">{t("Preview Live ATS CV","ATS লাইভ প্রিভিউ",lang)}</button>
+            <button onClick={() => handleDownload("ats")} className="px-4 h-10 rounded-full glass text-[13.4px] transition hover:bg-[var(--surface-2)]">{t("Download ATS CV","ATS সিভি ডাউনলোড",lang)}</button>
+            <button onClick={() => setShowAtsModal(true)} className="px-4 h-10 rounded-full text-[13.4px] border border-[var(--line)] hover:border-[var(--line-strong)] hover:bg-[var(--surface-2)] transition text-[var(--muted)]">{t("Preview Live ATS CV","ATS লাইভ প্রিভিউ",lang)}</button>
           </div>
         </MagicCard>
         <MagicCard>
-          <div className="text-[12px] font-mono text-[#e5c371]">{t("SKILLS SNAPSHOT","দক্ষতার সংক্ষিপ্তসার",lang)}</div>
+          <div className="text-[12px] font-mono text-[var(--accent)]">{t("SKILLS SNAPSHOT","দক্ষতার সংক্ষিপ্তসার",lang)}</div>
           <div className="flex flex-wrap gap-[8px] mt-3 text-[12px]">
-            {tools.slice(0,10).map(tl=><span key={tl} className="px-[10px] py-[5px] rounded-full bg-white/[0.045] border border-white/[0.08] text-[#d2c28a]">{tl}</span>)}
+            {tools.slice(0,10).map(tl=><span key={tl} className="px-[10px] py-[5px] rounded-full bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]">{tl}</span>)}
           </div>
           <div className="mt-5 text-[13px]">{t("Email","ইমেইল",lang)}: {profile.email}<br/>{profile.location[lang]}</div>
         </MagicCard>
@@ -1810,7 +1753,7 @@ function AdminApp({ lang, setLang }:{lang:Lang, setLang:(l:Lang)=>void}){
   )
 
   return (
-    <div className="min-h-screen bg-[#08080f] text-[#e8e9ef] cursor-default">
+    <div className="force-dark min-h-screen bg-[#08080f] text-[#e8e9ef] cursor-default">
       <div className="flex">
         {/* Desktop sidebar */}
         <aside className="w-[270px] hidden lg:block border-r border-white/[0.07] min-h-screen sticky top-0 overflow-y-auto">

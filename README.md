@@ -48,9 +48,45 @@ npm run build
 npm run preview
 ```
 
+## 🎨 Design system
+
+Light-first and deliberately minimal: off-white canvas (`#fafaf9`), white
+surfaces, hairline borders, near-black type and a single restrained accent.
+All colours live as CSS custom properties in `src/index.css`
+(`--bg`, `--surface`, `--ink`, `--muted`, `--line`, `--accent`) and are consumed
+through utilities such as `text-[var(--muted)]` — no component hard-codes a hex
+value any more. `html.dark` re-points the same variables, so the theme toggle
+still works; the admin console is wrapped in `.force-dark` and stays dark.
+
+Typography: Outfit for text, JetBrains Mono for kickers/meta, Noto Sans Bengali
+for the Bangla copy. Radius is 6–12 px, shadows are almost absent, and the
+marquee is the only remaining animation on the home page.
+
+## 🗄️ Supabase backend (provisioned)
+
+| Item | Value |
+| --- | --- |
+| Project | `muntasirshihab-portfolio` |
+| Ref / URL | `stlgoihugnrqofmnkkql` · `https://stlgoihugnrqofmnkkql.supabase.co` |
+| Region | `ap-southeast-1` |
+| Tables | `messages`, `cv_downloads`, `visitors`, `portfolio_content`, `analytics_events` |
+| RPC | `get_full_analytics`, `track_visitor`, `update_visitor_duration`, `get_recent_activity`, `upsert_portfolio_content`, `reset_portfolio_content` |
+| Storage buckets | `images`, `pdfs`, `media` (public read) |
+| Realtime | `visitors`, `cv_downloads`, `messages` |
+
+All tables have RLS enabled. The reference SQL lives in [`supabase/`](./supabase).
+
+> ⚠️ **One manual step:** `storage.objects` is owned by Supabase's storage
+> superuser, so migrations cannot add its policies. Run
+> [`supabase/storage_policies.sql`](./supabase/storage_policies.sql) once in the
+> dashboard SQL editor, otherwise admin uploads fail with a permission error.
+
 ## 🔑 Environment Variables
 
-See [`.env.example`](./.env.example) for all required variables.
+See [`.env.example`](./.env.example) for all required variables. It is already
+pre-filled with the live project URL, the public anon key, the site URL and the
+GitHub username — copy it to `.env.local` and add only the secrets you use
+(Resend, GitHub token, Firebase, Upstash).
 
 > ⚠️ **Never commit `.env`** — it contains secrets. It is already gitignored.
 
