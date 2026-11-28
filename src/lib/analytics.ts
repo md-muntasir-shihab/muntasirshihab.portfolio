@@ -1,7 +1,7 @@
 // src/lib/analytics.ts
 // Visitor tracking & analytics data fetching
 
-import { supabase } from "./supabase"
+import { supabase, SUPABASE_ANON_KEY, SUPABASE_URL } from "./supabase"
 
 // ---------- User Agent Parser ----------
 export function parseUserAgent(ua: string) {
@@ -164,12 +164,13 @@ export function sendDuration(): void {
   const dur = Math.round((Date.now() - _startTime) / 1000)
   if (dur < 2) return
 
-  const url = `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/rpc/update_visitor_duration`
+  const url = `${SUPABASE_URL}/rest/v1/rpc/update_visitor_duration`
   const body = JSON.stringify({ p_session_id: sid, p_duration: dur })
+  // Current Supabase API keys (`sb_publishable_…`) are not JWTs: they belong in
+  // `apikey` only. Sending one as a bearer token is rejected with 401.
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
-    Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+    apikey: SUPABASE_ANON_KEY,
   }
 
   // Primary path: keepalive fetch (works on unload, supports headers)
