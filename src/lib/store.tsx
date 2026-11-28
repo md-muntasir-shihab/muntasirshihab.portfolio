@@ -80,7 +80,7 @@ interface StoreCtxType extends StoreShape {
   syncState: SaveState
   lastSavedAt: number | null
   setVisibility: (k: keyof typeof defVis, v: boolean) => Promise<void>
-  addMessage: (m: Omit<ContactMessage, "id" | "date" | "read">) => Promise<void>
+  addMessage: (m: Omit<ContactMessage, "id" | "date" | "read">) => Promise<{ ok: boolean }>
   markRead: (id: string) => Promise<void>
   deleteMessage: (id: string) => Promise<void>
   incCv: () => Promise<number>
@@ -364,7 +364,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setState(s => ({ ...s, visibility: nextVis }));
   }, [state.visibility])
 
-  const addMessage = useCallback(async (m: Omit<ContactMessage, "id" | "date" | "read">) => {
+  const addMessage = useCallback(async (m: Omit<ContactMessage, "id" | "date" | "read">): Promise<{ ok: boolean }> => {
     const msg: ContactMessage = {
       ...m,
       id: Math.random().toString(36).slice(2),
@@ -378,8 +378,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       next = [msg, ...s.messages]
       return { ...s, messages: next }
     })
-    await new Promise(r => setTimeout(r, 0))
-    await saveToDb("messages", next)
+    writeMirror("messages", next)
+
+    // Visitors are anonymous, so they cannot use the admin-only
+    // `upsert_portfolio_content`. `append_portfolio_message` is append-only and
+    // validates the payload server-side.
+    reportSync?.("saving")
+    try {
+      const { error } = await supabase.rpc("append_portfolio_message", { p_message: msg })
+      if (error) throw error
+      reportSync?.("saved")
+      return { ok: true }
+    } catch (err) {
+      console.error("[Store] Could not deliver the message to Supabase:", err)
+      reportSync?.("local")
+      return { ok: false }
+    }
   }, [])
 
   const markRead = useCallback(async (id: string) => {
@@ -597,7 +611,11 @@ export function useStore() {
   return ctx
 }
 
-// ---------- Security helpers (client-side, demo-grade) ----------
+// ---------- Security helpers ----------
+// Login itself is handled by Supabase Auth (see hooks/useAuth.tsx). What is
+// left here is the brute-force rate limit and the passphrase used to encrypt
+// the 2FA secret in the browser. The old demo password is gone: no credential
+// is baked into the bundle any more.
 const SEC_KEY = "rm_admin_security_v1"
 interface SecState { fails: number; lockedUntil: number }
 function loadSec(): SecState {
@@ -605,10 +623,13 @@ function loadSec(): SecState {
 }
 function saveSec(s: SecState) { localStorage.setItem(SEC_KEY, JSON.stringify(s)) }
 
+/** Passphrase for the (client-side only) TOTP secret. Not a login secret. */
+export const ADMIN_2FA_PASSPHRASE = "rm-admin-2fa-2026"
+
 export const adminSecurity = {
-  get EMAIL() { return localStorage.getItem("rm_admin_email") || "mm.xihab@gmail.com" },
-  get PASSWORD() { return localStorage.getItem("rm_admin_pass") || "Shihab@2026" },
-  updateCreds(e:string, p:string) { localStorage.setItem("rm_admin_email", e); localStorage.setItem("rm_admin_pass", p); },
+  /** Last known admin email, used for display only. */
+  get EMAIL() { return localStorage.getItem("rm_admin_email") || "" },
+  set EMAIL(v: string) { try { localStorage.setItem("rm_admin_email", v) } catch { /* ignore */ } },
   getState: loadSec,
   isLocked() { const s = loadSec(); return s.lockedUntil > Date.now() },
   lockRemainingMin() { const s = loadSec(); return Math.max(0, Math.ceil((s.lockedUntil - Date.now()) / 60000)) },

@@ -30,7 +30,14 @@ export const usingEnvCredentials = Boolean((import.meta.env.VITE_SUPABASE_URL as
 // Client-side Supabase (anon key — RLS protected)
 // ========================
 export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-  auth: { persistSession: false },
+  auth: {
+    // The admin session lives in localStorage (survives a browser restart) and
+    // is refreshed automatically; public visitors never create a session.
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: false,
+    storageKey: "rm_admin_session",
+  },
 })
 
 // ========================

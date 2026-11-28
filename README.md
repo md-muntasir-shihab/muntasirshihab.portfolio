@@ -84,6 +84,31 @@ superuser and no INSERT policy can be created from a migration. If the function
 is ever removed, run [`supabase/storage_policies.sql`](./supabase/storage_policies.sql)
 in the dashboard SQL editor so direct uploads keep working.
 
+### Admin authentication
+
+The admin panel uses **Supabase Auth** (email + password). There is no demo
+password and no credential in the bundle any more.
+
+| | |
+| --- | --- |
+| Login | `https://muntasirshihab.com/izuYwWmTZPS66Zydtxi8` |
+| Account | `mm.xihab@gmail.com` |
+| Session | stored in `localStorage` (`rm_admin_session`), auto-refreshed |
+| Public signup | **disabled** — only the account created in the dashboard can log in |
+| Change password | Admin → Security → *Change Credentials* (re-authenticates first) |
+
+Because the panel now holds a real `authenticated` JWT, the database enforces it:
+`upsert_portfolio_content`, `reset_portfolio_content`, `get_full_analytics` and
+`get_recent_activity` are **authenticated-only**. Visitors keep exactly two
+public entry points — `track_visitor`/`update_visitor_duration` (anonymous
+analytics) and `append_portfolio_message` (append-only contact form, with length
+validation). Before this change anyone holding the public anon key could rewrite
+the whole site through the write RPC.
+
+Forgot the password? Either use *Forgot password?* on the login screen (needs
+Supabase's mailer / custom SMTP to be configured) or reset it from the Supabase
+dashboard (Authentication → Users → Reset password).
+
 ### Why admin edits used to disappear
 
 Three separate bugs:

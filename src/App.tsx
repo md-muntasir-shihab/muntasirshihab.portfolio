@@ -3,7 +3,7 @@ import { useEffect, useState, useMemo, useContext, useRef, lazy, Suspense } from
 import { motion, AnimatePresence } from "framer-motion"
 import { PageShell, PageTransition, MagicCard, ShimmerButton, SectionHeading, StatTicker, ThemeProvider, ThemeCtx, Navbar, Footer, ScrollProgress, BackToTop } from "./components/ui-kit"
 import { profile, experience, skills, projects, blogPosts, testimonials, services, education, achievements, type Lang, ADMIN_SLUG } from "./lib/data"
-import { StoreProvider, useStore, sanitize, adminSecurity } from "./lib/store"
+import { StoreProvider, useStore, sanitize, ADMIN_2FA_PASSPHRASE } from "./lib/store"
 import { supabase } from "./lib/supabase"
 import { useAuth, AuthProvider } from "./hooks/useAuth"
 import { verifyTOTP, generateSecret, getOTPAuthURI, encryptSecret, decryptSecret } from "./lib/totp"
@@ -146,16 +146,7 @@ function MainContent({ lang, setLang }:{ lang:Lang, setLang:(l:Lang)=>void }){
   // PERF: the public site renders instantly with the bundled defaults and
   // hydrates from Supabase in the background. Only the admin panel (which
   // edits that data) waits for the fetch, so it never edits stale values.
-  const isAdminRoute =
-    typeof window !== "undefined" && window.location.pathname.startsWith(`/${ADMIN_SLUG}`)
 
-  if (storeLoading && isAdminRoute) {
-    return (
-      <div className="min-h-screen bg-[var(--bg)] flex items-center justify-center">
-        <div className="w-10 h-10 border-4 border-[var(--line)] border-t-[#e7b84b] rounded-full animate-spin"/>
-      </div>
-    )
-  }
   return (
     <BrowserRouter>
       <Routes>
@@ -1052,11 +1043,17 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
     const cleanMessage = sanitize(form.message)
     const timestamp = new Date().toISOString()
 
-    // Store to local admin inbox
-    addMessage({
+    // Store in the admin inbox. `addMessage` now writes to Supabase through the
+    // append-only RPC, so this is the source of truth (it used to be state-only).
+    const saved = await addMessage({
       name: cleanName, email: cleanEmail,
       phone: cleanPhone, message: cleanMessage,
     })
+    if (!saved.ok) {
+      toast.error(t("Could not save your message. Please try again.", "মেসেজ সেভ করা যায়নি। আবার চেষ্টা করুন।", lang))
+      setSending(false)
+      return
+    }
 
     // Auto-save lead to Contacts CRM
     const exists = contacts.some((c) => c.email.toLowerCase() === cleanEmail.toLowerCase())
@@ -1085,30 +1082,6 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
       }
     }
     await updateContacts(nextContacts)
-
-    // Store to Supabase Database via portfolio_content
-    const { data } = await supabase.from('portfolio_content').select('value').eq('key', 'messages').single()
-    const existing = data?.value || []
-    const newMsg = {
-      id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      name: cleanName,
-      email: cleanEmail,
-      phone: cleanPhone,
-      message: cleanMessage,
-      date: timestamp,
-      read: false
-    }
-    const supaResult = await supabase.rpc('upsert_portfolio_content', {
-      p_key: 'messages',
-      p_value: [newMsg, ...existing]
-    })
-
-    if (supaResult.error) {
-      console.error('Supabase insert error:', supaResult.error)
-      toast.error(t("Database connection error. Please try again.", "ডাটাবেজ সংযোগ ত্রুটি। দয়া করে আবার চেষ্টা করুন।", lang))
-      setSending(false)
-      return
-    }
 
     // Success UI Feedback immediately!
     toast.success(t("Message sent successfully!", "মেসেজ সফলভাবে পাঠানো হয়েছে!", lang))
@@ -1693,12 +1666,19 @@ function AdminApp({ lang, setLang }:{lang:Lang, setLang:(l:Lang)=>void}){
     }
   }, [activeKey])
 
-  if(loading) return (
+  const { loading: storeLoading } = useStore()
+
+  const Spinner = (
     <div className="force-dark min-h-screen bg-[#07070b] flex items-center justify-center cursor-default">
-      <div className="text-[#a3a7b4] text-[14px] animate-pulse">{t("Loading...","লোড হচ্ছে...",lang)}</div>
+      <div className="w-9 h-9 border-2 border-white/15 border-t-[#e7b84b] rounded-full animate-spin" aria-label={t("Loading","লোড হচ্ছে",lang)} />
     </div>
   )
-  if(!user) return <AdminLogin lang={lang} />
+
+  // Auth first: the login form must appear immediately, even when Supabase is
+  // slow (the store only matters once somebody is signed in).
+  if (loading) return Spinner
+  if (!user) return <AdminLogin lang={lang} />
+  if (storeLoading) return Spinner
   if(tfaEnabled && !tfa) return <Admin2FA onVerify={()=>{ setTfa(true); sessionStorage.setItem("rm_admin_2fa","1") }} />
 
   const logout = ()=>{ authLogout() }
@@ -2026,7 +2006,7 @@ function AdminSecurity({lang}:{lang:Lang}){
 
   // ---- Change Credentials state ----
   const { user: authUser, changeCredentials } = useAuth()
-  const currentEmail = authUser?.email || adminSecurity.EMAIL
+  const currentEmail = authUser?.email || "—"
   const maskedEmail = currentEmail.replace(/(.{2})(.*)(@.*)/, "$1***$3")
   const [credForm, setCredForm] = useState({ newEmail: "", currentPass: "", newPass: "", confirmPass: "" })
   const [credBusy, setCredBusy] = useState(false)
@@ -2084,7 +2064,7 @@ function AdminSecurity({lang}:{lang:Lang}){
     setBusy(true)
     const isValid = await verifyTOTP(setupSecret, code)
     if (isValid) {
-      const encrypted = encryptSecret(setupSecret, adminSecurity.PASSWORD)
+      const encrypted = encryptSecret(setupSecret, ADMIN_2FA_PASSPHRASE)
       await updateAdmin2FA({ enabled: true, encryptedSecret: encrypted })
       localStorage.setItem("rm_admin_2fa_enabled", "1")
       sessionStorage.setItem("rm_admin_2fa", "1")
@@ -2283,34 +2263,72 @@ function AdminCache({lang}:{lang:Lang}){
   )
 }
 function AdminLogin({lang}:{lang:Lang}){
-  const [username,setUsername]=useState("")
+  const [email,setEmail]=useState("")
   const [pass,setPass]=useState("")
   const [err,setErr]=useState("")
+  const [info,setInfo]=useState("")
   const [busy,setBusy]=useState(false)
-  const { login, isFirebaseConfigured: fbReady } = useAuth()
+  const [showReset,setShowReset]=useState(false)
+  const { login, sendPasswordReset } = useAuth()
+
   const submit=async()=>{
-    setErr(""); setBusy(true)
-    const result = await login(username.trim(), pass)
+    setErr(""); setInfo(""); setBusy(true)
+    const result = await login(email.trim(), pass)
     setBusy(false)
     if(!result.success){ setErr(result.error || "Login failed") }
   }
-  const authBadge = fbReady ? t("Firebase Auth","ফায়ারবেস অথ", "en") : t("Demo Mode","ডেমো মোড", "en")
+
+  const requestReset=async()=>{
+    setErr(""); setInfo(""); setBusy(true)
+    const result = await sendPasswordReset(email.trim() || "mm.xihab@gmail.com")
+    setBusy(false)
+    if (result.success) setInfo(t("Reset link sent — check your inbox.","রিসেট লিংক পাঠানো হয়েছে — ইমেইল দেখুন।",lang))
+    else setErr(result.error || "Could not send the reset link")
+  }
+
+  const field = "w-full px-4 h-[46px] rounded-[10px] bg-black/25 border border-white/[0.12] outline-none focus:border-[#e7b84b]/60 disabled:opacity-50 text-[#e8e9ef] caret-[#e7b84b] cursor-text"
+
   return (
     <div className="force-dark min-h-screen bg-[#07070b] flex items-center justify-center px-5 relative overflow-hidden cursor-default">
       <div className="absolute inset-0 opacity-40" style={{background:"radial-gradient(900px 520px at 50% -10%, rgba(231,184,75,0.10), transparent)"}}/>
-      <div className="relative w-full max-w-[420px] glass-strong rounded-[22px] p-[26px]">
+      <div className="relative w-full max-w-[420px] glass-strong rounded-[16px] p-[26px]">
         <div className="flex items-center justify-between">
-          <div className="text-[12px] font-mono text-[#e5c371]">SECRET ADMIN</div>
-          <div className={`text-[10.5px] px-2 py-[3px] rounded-full ${fbReady?"bg-[#3a5a2a]/40 text-[#8fcf6a] border border-[#5a8a3a]/30":"bg-[#3a3a2a]/40 text-[#d5c46a] border border-[#5a5a3a]/30"}`}>{authBadge}</div>
+          <div className="text-[12px] font-mono text-[#e5c371]">ADMIN PORTAL</div>
+          <div className="text-[10.5px] px-2 py-[3px] rounded-full bg-[#3a5a2a]/40 text-[#8fcf6a] border border-[#5a8a3a]/30">Supabase Auth</div>
         </div>
-        <div className="text-[24px] font-[720] mt-2">Admin Portal Login</div>
-        <div className="text-[11.5px] text-[#7e8391] mt-1">{fbReady ? t("Sign in with Firebase account","ফায়ারবেস অ্যাকাউন্ট দিয়ে লগইন", "en") : t("Demo: muntasir / Shihab@2026","ডেমো: muntasir / Shihab@2026", "en")}</div>
+        <div className="text-[24px] font-[720] mt-2">{t("Admin Login","অ্যাডমিন লগইন",lang)}</div>
+        <div className="text-[11.5px] text-[#7e8391] mt-1">
+          {t("Sign in with your admin email and password.","অ্যাডমিন ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন।",lang)}
+        </div>
+
         <form onSubmit={e=>{e.preventDefault(); submit()}} className="mt-6 space-y-4">
-          <input required type="text" id="admin_username" name="admin_username" autoComplete="username" value={username} onChange={e=>{setUsername(e.target.value);setErr("")}} placeholder="Username" disabled={busy} className="w-full px-4 h-[46px] rounded-[12px] bg-black/25 border border-white/[0.12] outline-none focus:border-yellow-500/40 disabled:opacity-50 text-[#e8e9ef] caret-[#e7b84b] cursor-text"/>
-          <input required type="password" id="admin_password" name="admin_password" autoComplete="current-password" value={pass} onChange={e=>{setPass(e.target.value);setErr("")}} placeholder="Password" disabled={busy} className="w-full px-4 h-[46px] rounded-[12px] bg-black/25 border border-white/[0.12] outline-none focus:border-yellow-500/40 disabled:opacity-50 text-[#e8e9ef] caret-[#e7b84b] cursor-text"/>
+          <input required type="email" id="admin_email" name="admin_email" autoComplete="username"
+            value={email} onChange={e=>{setEmail(e.target.value);setErr("")}}
+            placeholder={t("Email","ইমেইল",lang)} disabled={busy} className={field}/>
+          <input required type="password" id="admin_password" name="admin_password" autoComplete="current-password"
+            value={pass} onChange={e=>{setPass(e.target.value);setErr("")}}
+            placeholder={t("Password","পাসওয়ার্ড",lang)} disabled={busy} className={field}/>
           {err && <div className="text-[12.5px] text-[#f29696] bg-[#2a1414] border border-[#f29696]/20 rounded-[10px] px-3 py-2">{err}</div>}
-          <button type="submit" disabled={busy} className="w-full h-[46px] rounded-[12px] bg-[#e7b84b] text-[#1a1410] font-[650] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer hover:brightness-110 transition">{busy ? <span className="w-4 h-4 border-2 border-[#1a1410]/40 border-t-[#1a1410] rounded-full animate-spin"/> : null}{t("Login","লগইন",lang)}</button>
+          {info && <div className="text-[12.5px] text-[#8fcf6a] bg-[#16240f] border border-[#8fcf6a]/25 rounded-[10px] px-3 py-2">{info}</div>}
+          <button type="submit" disabled={busy} className="w-full h-[46px] rounded-[10px] bg-[#e7b84b] text-[#1a1410] font-[650] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer hover:brightness-110 transition">
+            {busy ? <span className="w-4 h-4 border-2 border-[#1a1410]/40 border-t-[#1a1410] rounded-full animate-spin"/> : null}
+            {t("Login","লগইন",lang)}
+          </button>
         </form>
+
+        <div className="mt-4 text-center">
+          <button type="button" onClick={()=>setShowReset(v=>!v)} className="text-[11.5px] text-[#8f94a2] hover:text-[#e5c371] transition-colors">
+            {t("Forgot password?","পাসওয়ার্ড ভুলে গেছেন?",lang)}
+          </button>
+          {showReset && (
+            <div className="mt-3 text-left">
+              <button type="button" onClick={requestReset} disabled={busy}
+                className="w-full h-[38px] rounded-[10px] border border-white/[0.14] text-[12.5px] text-[#d6d8e0] hover:border-[#e7b84b]/50 disabled:opacity-50 transition-colors">
+                {t("Email me a reset link","রিসেট লিংক ইমেইলে পাঠান",lang)}
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )
@@ -2331,7 +2349,7 @@ function Admin2FA({onVerify}:{onVerify:()=>void}){
       onVerify()
       return
     }
-    const secret = decryptSecret(encryptedSecret, adminSecurity.PASSWORD)
+    const secret = decryptSecret(encryptedSecret, ADMIN_2FA_PASSPHRASE)
     const isValid = await verifyTOTP(secret, code)
     setBusy(false)
     if(isValid){
