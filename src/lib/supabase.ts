@@ -7,15 +7,20 @@
 // and the old code silently fell back to `https://placeholder.supabase.co`.
 // Every admin edit was then written into thin air (and only logged to the
 // browser console), which is exactly the "my changes disappear" bug.
-// The URL and the anon key are public by design (they ship inside the JS
-// bundle anyway) and RLS decides what an anon visitor may do, so baking them in
-// as a fallback is safe and makes persistence work on every build/host.
+// The URL and the public API key are public by design (they ship inside the JS
+// bundle anyway) and RLS decides what an anonymous visitor may do, so baking
+// them in as a fallback is safe and makes persistence work on every build/host.
+//
+// KEY FORMAT: this project uses Supabase's current API keys (`sb_publishable_…`),
+// not the legacy `anon` JWT. The legacy JWT keys for this project are revoked —
+// sending one returns `401 Invalid API key`, which is what made the admin login
+// fail with "Invalid API key". The publishable key is not a JWT, so it must only
+// ever travel in the `apikey` header (supabase-js ≥ 2.119 does this itself).
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 
 const FALLBACK_SUPABASE_URL = "https://stlgoihugnrqofmnkkql.supabase.co"
-const FALLBACK_SUPABASE_ANON_KEY =
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InN0bGdvaWh1Z25ycW9mbW5ra3FsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NzQ2NDUsImV4cCI6MjExMTQ1MDY0NX0.lDJmxdlXOqN6JNrIa2llsh-RFvyKlPfM8_9AyEpWDpQ"
+const FALLBACK_SUPABASE_ANON_KEY = "sb_publishable_y64QhP7WCx-jE3Zn1ynntA_QnSbIc4A"
 
 export const SUPABASE_URL: string =
   (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() || FALLBACK_SUPABASE_URL
@@ -27,9 +32,26 @@ export const SUPABASE_ANON_KEY: string =
 export const usingEnvCredentials = Boolean((import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim())
 
 // ========================
-// Client-side Supabase (anon key — RLS protected)
+// Client-side Supabase (public key — RLS protected)
 // ========================
+/**
+ * supabase-js mirrors the client key into `Authorization: Bearer …` while there
+ * is no session. That is right for the legacy JWT keys but wrong for the current
+ * `sb_publishable_…` keys, which are opaque strings: they belong in `apikey`
+ * only (some Supabase gateway routes answer "Invalid JWT" otherwise, because the
+ * value is parsed as a JWT). Everything else — including the real session
+ * access token after login — is left untouched.
+ */
+const keyAwareFetch: typeof fetch = (input, init) => {
+  const headers = new Headers(init?.headers)
+  if (headers.get("authorization") === `Bearer ${SUPABASE_ANON_KEY}`) {
+    headers.delete("authorization")
+  }
+  return fetch(input, { ...init, headers })
+}
+
 export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  global: { fetch: keyAwareFetch },
   auth: {
     // The admin session lives in localStorage (survives a browser restart) and
     // is refreshed automatically; public visitors never create a session.
@@ -87,17 +109,30 @@ function validate(file: File, kind: "image" | "pdf") {
  * Calls the `admin-upload` Edge Function (service role → bypasses the missing
  * storage.objects policy). Returns null when the function is not deployed or
  * unreachable, so callers can fall back to the direct storage API.
+ *
+ * The function is deployed with `verify_jwt: true`, so it needs the signed-in
+ * admin's access token in `Authorization`. The publishable key only goes in
+ * `apikey` — it is not a JWT and must never be sent as a bearer token.
  */
 async function callAdminUpload(fields: Record<string, string | Blob>): Promise<any | null> {
   const form = new FormData()
   Object.entries(fields).forEach(([k, v]) => form.append(k, v as any))
+
+  const headers: Record<string, string> = { apikey: SUPABASE_ANON_KEY }
+  try {
+    const { data } = await supabase.auth.getSession()
+    const token = data.session?.access_token
+    if (token) headers.Authorization = `Bearer ${token}`
+  } catch {
+    /* no session — the function will answer 401 and we fall back below */
+  }
 
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 25000)
   try {
     const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-upload`, {
       method: "POST",
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+      headers,
       body: form,
       signal: controller.signal,
     })

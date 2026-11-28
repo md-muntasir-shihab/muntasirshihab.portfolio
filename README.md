@@ -116,8 +116,9 @@ Three separate bugs:
 1. **Missing build-time credentials.** The static bundle was built without a
    `.env`, so `import.meta.env.VITE_SUPABASE_URL` was empty and the client fell
    back to `https://placeholder.supabase.co`. Every write failed silently.
-   `src/lib/supabase.ts` now ships the public URL/anon key as a fallback, so
-   persistence works on any build machine and on any host.
+   `src/lib/supabase.ts` now ships the public URL and the public API key
+   (`sb_publishable_…`) as a fallback, so persistence works on any build machine
+   and on any host.
 2. **Fire-and-forget writes.** `saveToDb()` swallowed every error into
    `console.error`, and `addMessage` / `updateMessages` never called it at all,
    so contact-form messages and message-list edits only lived in React state.
@@ -132,7 +133,7 @@ device** (Supabase unreachable — retried later), or **Saving…**.
 ## 🔑 Environment Variables
 
 See [`.env.example`](./.env.example) for all required variables. It is already
-pre-filled with the live project URL, the public anon key, the site URL and the
+pre-filled with the live project URL, the public API key, the site URL and the
 GitHub username — copy it to `.env.local` and add only the secrets you use
 (Resend, GitHub token, Firebase, Upstash).
 
@@ -208,5 +209,14 @@ The site is a static SPA (Vite → `dist/`). Two hosting targets are configured:
   rewrite. `npm run build && firebase deploy --only hosting`.
 
 No environment variables are required to build: the public Supabase URL and
-anon key are baked in as fallbacks in `src/lib/supabase.ts`. Set
+public API key are baked in as fallbacks in `src/lib/supabase.ts`. Set
 `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` to override them per host.
+
+> **Key format.** This project uses Supabase's current API keys
+> (`sb_publishable_…`), not the legacy `anon` JWT. The legacy JWT pair for the
+> project was disabled by Supabase, so a JWT key fails with
+> `401 Invalid API key` — which is exactly what “Invalid API key” on the admin
+> login screen means. Publishable keys are not JWTs: they travel in the `apikey`
+> header only (`src/lib/supabase.ts` strips the SDK's `Authorization: Bearer …`
+> copy for them), and `@supabase/supabase-js` must be ≥ 2.109 for the new format
+> to be recognised.
