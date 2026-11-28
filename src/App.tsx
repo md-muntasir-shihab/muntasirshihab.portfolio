@@ -2500,7 +2500,11 @@ function AdminLogin({lang, linkError}:{lang:Lang; linkError?: string}){
   const [busy,setBusy]=useState(false)
   const [showReset,setShowReset]=useState(false)
   const [showPw,setShowPw]=useState(false)
-  const { login, sendPasswordReset } = useAuth()
+  const [showRescue,setShowRescue]=useState(false)
+  const [rescueCode,setRescueCode]=useState("")
+  const [rescuePw,setRescuePw]=useState("")
+  const [rescuePw2,setRescuePw2]=useState("")
+  const { login, sendPasswordReset, resetWithRecoveryCode } = useAuth()
 
   useEffect(()=>{ if(linkError) setErr(linkError) },[linkError])
 
@@ -2509,6 +2513,21 @@ function AdminLogin({lang, linkError}:{lang:Lang; linkError?: string}){
     const result = await login(email.trim(), pass)
     setBusy(false)
     if(!result.success){ setErr(result.error || "Login failed") }
+  }
+
+  const submitRescue=async()=>{
+    setErr(""); setInfo("")
+    if(rescuePw.length<8){ setErr(t("Password must be at least 8 characters.","পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।",lang)); return }
+    if(rescuePw!==rescuePw2){ setErr(t("The two passwords do not match.","দুইবার লেখা পাসওয়ার্ড মিলছে না।",lang)); return }
+    setBusy(true)
+    const result = await resetWithRecoveryCode(email.trim(), rescueCode, rescuePw)
+    setBusy(false)
+    if(result.success){
+      setRescueCode(""); setRescuePw(""); setRescuePw2(""); setShowRescue(false)
+      setInfo(t("Password changed — sign in with your new password.","পাসওয়ার্ড বদলানো হয়েছে — নতুন পাসওয়ার্ড দিয়ে লগইন করুন।",lang))
+    } else {
+      setErr(result.error || "Could not change the password")
+    }
   }
 
   const requestReset=async()=>{
@@ -2567,6 +2586,33 @@ function AdminLogin({lang, linkError}:{lang:Lang; linkError?: string}){
                 {t("Email me a reset link","রিসেট লিংক ইমেইলে পাঠান",lang)}
               </button>
             </div>
+          )}
+          <button type="button" onClick={()=>{setShowRescue(v=>!v);setErr("");setInfo("")}}
+            className="mt-2 text-[11.5px] text-[#8f94a2] hover:text-[#e5c371] transition-colors">
+            {t("No reset email? Use your recovery code","রিসেট ইমেইল আসছে না? রিকভারি কোড দিয়ে পাসওয়ার্ড বদলান",lang)}
+          </button>
+          {showRescue && (
+            <form onSubmit={e=>{e.preventDefault(); submitRescue()}} className="mt-3 space-y-2 text-left">
+              <div className="text-[11px] text-[#7e8391] leading-[1.5]">
+                {t("Enter the recovery code you saved when the site was set up, plus a new password.",
+                   "সাইট সেটআপের সময় যে রিকভারি কোড দেওয়া হয়েছিল সেটা আর একটি নতুন পাসওয়ার্ড দিন।",lang)}
+              </div>
+              <input type="text" required value={rescueCode} onChange={e=>{setRescueCode(e.target.value);setErr("")}}
+                placeholder={t("Recovery code","রিকভারি কোড",lang)} disabled={busy}
+                autoComplete="off" spellCheck={false}
+                className="w-full px-3 h-[40px] rounded-[10px] bg-black/25 border border-white/[0.12] outline-none focus:border-[#e7b84b]/60 text-[13px] font-mono text-[#e8e9ef] caret-[#e7b84b] cursor-text"/>
+              <input type="password" required value={rescuePw} onChange={e=>{setRescuePw(e.target.value);setErr("")}}
+                placeholder={t("New password","নতুন পাসওয়ার্ড",lang)} disabled={busy} autoComplete="new-password"
+                className="w-full px-3 h-[40px] rounded-[10px] bg-black/25 border border-white/[0.12] outline-none focus:border-[#e7b84b]/60 text-[13px] text-[#e8e9ef] caret-[#e7b84b] cursor-text"/>
+              <input type="password" required value={rescuePw2} onChange={e=>{setRescuePw2(e.target.value);setErr("")}}
+                placeholder={t("Repeat new password","আবার নতুন পাসওয়ার্ড",lang)} disabled={busy} autoComplete="new-password"
+                className="w-full px-3 h-[40px] rounded-[10px] bg-black/25 border border-white/[0.12] outline-none focus:border-[#e7b84b]/60 text-[13px] text-[#e8e9ef] caret-[#e7b84b] cursor-text"/>
+              {err && <div className="text-[12.5px] text-[#f29696] bg-[#2a1414] border border-[#f29696]/20 rounded-[10px] px-3 py-2">{err}</div>}
+              <button type="submit" disabled={busy}
+                className="w-full h-[38px] rounded-[10px] bg-[#e7b84b]/90 text-[#1a1410] font-[650] text-[12.5px] disabled:opacity-50 hover:brightness-110 transition">
+                {busy ? t("Saving…","সেভ হচ্ছে…",lang) : t("Set new password","নতুন পাসওয়ার্ড সেট করুন",lang)}
+              </button>
+            </form>
           )}
         </div>
       </div>

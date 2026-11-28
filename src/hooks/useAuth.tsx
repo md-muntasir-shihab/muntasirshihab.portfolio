@@ -44,6 +44,7 @@ interface AuthContextType {
   recovery: RecoveryState
   completeRecovery: (password: string) => Promise<{ success: boolean; error?: string }>
   cancelRecovery: () => Promise<void>
+  resetWithRecoveryCode: (email: string, code: string, password: string) => Promise<{ success: boolean; error?: string }>
 }
 
 const AuthContext = createContext<AuthContextType | null>(null)
@@ -221,6 +222,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { success: true }
   }, [])
 
+  // Recovery without email: the admin types the long recovery code (its bcrypt
+  // hash lives in `public.app_secrets`) plus a new password, and the
+  // SECURITY DEFINER RPC swaps the hash on auth.users. Used when the Supabase
+  // reset mail never arrives.
+  const resetWithRecoveryCode = useCallback(async (email: string, code: string, password: string): Promise<{ success: boolean; error?: string }> => {
+    const cleanEmail = email.trim().toLowerCase()
+    if (!cleanEmail) return { success: false, error: "ইমেইল দিন। / Enter your email." }
+    if (!code.trim()) return { success: false, error: "রিকভারি কোড দিন। / Enter the recovery code." }
+    if (password.length < 8) {
+      return { success: false, error: "পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে। / Must be at least 8 characters." }
+    }
+
+    const { data, error } = await supabase.rpc("admin_reset_password", {
+      p_email: cleanEmail,
+      p_code: code.trim(),
+      p_new_password: password,
+    })
+    if (error) return { success: false, error: friendlyError(error.message) }
+
+    const result = (data ?? {}) as { ok?: boolean; error?: string }
+    if (!result.ok) {
+      const messages: Record<string, string> = {
+        bad_code: "রিকভারি কোড ভুল। / Wrong recovery code.",
+        too_many_attempts: "অনেকবার ভুল হয়েছে — ১ ঘণ্টা পরে আবার চেষ্টা করুন। / Too many attempts — try again in an hour.",
+        not_found: "এই ইমেইলে কোনো অ্যাডমিন অ্যাকাউন্ট নেই। / No admin account with that email.",
+        weak_password: "পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে। / Must be at least 8 characters.",
+      }
+      return { success: false, error: messages[result.error ?? ""] ?? "পাসওয়ার্ড বদলানো যায়নি। / Could not change the password." }
+    }
+    return { success: true }
+  }, [])
+
   const completeRecovery = useCallback(async (password: string): Promise<{ success: boolean; error?: string }> => {
     if (password.length < 8) {
       return { success: false, error: "পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে। / Must be at least 8 characters." }
@@ -254,7 +287,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, login, logout, changeCredentials, sendPasswordReset, recovery, completeRecovery, cancelRecovery }}
+      value={{ user, loading, login, logout, changeCredentials, sendPasswordReset, recovery, completeRecovery, cancelRecovery, resetWithRecoveryCode }}
     >
       {children}
     </AuthContext.Provider>
