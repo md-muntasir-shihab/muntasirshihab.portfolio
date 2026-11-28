@@ -1,27 +1,22 @@
 // src/hooks/useAuth.tsx
-// Unified Auth Hook — Firebase (primary) বা Demo (fallback) with global context
-// Firebase configured থাকলে Firebase Auth, না থাকলে demo auth
+// Admin authentication — Supabase Auth (email + password).
+//
+// Replaces the old demo login. The credentials are no longer baked into the
+// bundle: the admin signs in against Supabase, the session is persisted in
+// localStorage (`rm_admin_session`) and refreshed automatically, and database
+// writes are gated on `authenticated` at the RLS/RPC level.
+//
+// Public visitors never trigger any of this: the admin routes are the only
+// place `AuthProvider` matters, and `supabase.auth.getSession()` is a local
+// read (no network) when there is no session.
 
 import { useState, useEffect, useCallback, createContext, useContext, ReactNode } from "react"
-import {
-  firebaseLogin,
-  firebaseLogout,
-  onFirebaseAuthChange,
-  reauthenticateUser,
-  updateUserEmail,
-  updateUserPassword,
-} from "../lib/firebase"
+import { supabase } from "../lib/supabase"
 import { adminSecurity } from "../lib/store"
 
-// Firebase configured কিনা চেক করো
-const isFirebaseConfigured = Boolean(import.meta.env.VITE_FIREBASE_API_KEY)
-
 export interface AuthUser {
-  uid: string
+  id: string
   email: string | null
-  displayName: string | null
-  photoURL: string | null
-  provider: "firebase" | "demo"
 }
 
 interface AuthContextType {
@@ -30,150 +25,123 @@ interface AuthContextType {
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>
   logout: () => Promise<void>
   changeCredentials: (opts: { currentPassword: string; newEmail?: string; newPassword: string }) => Promise<{ success: boolean; error?: string }>
-  isFirebaseConfigured: boolean
+  sendPasswordReset: (email: string) => Promise<{ success: boolean; error?: string }>
 }
 
 const AuthContext = createContext<AuthContextType | null>(null)
+
+function friendlyError(message: string): string {
+  const m = message.toLowerCase()
+  if (m.includes("invalid login credentials")) return "ইমেইল বা পাসওয়ার্ড ভুল। / Wrong email or password."
+  if (m.includes("email not confirmed")) return "ইমেইল এখনো কনফার্ম হয়নি। / Email not confirmed yet."
+  if (m.includes("too many requests") || m.includes("rate limit")) return "অনেকবার চেষ্টা হয়েছে, কিছুক্ষণ পরে আবার চেষ্টা করুন। / Too many attempts, try again later."
+  if (m.includes("failed to fetch") || m.includes("network")) return "নেটওয়ার্ক সমস্যা — ইন্টারনেট চেক করুন। / Network problem — check your connection."
+  return message
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    if (isFirebaseConfigured) {
-      // Firebase auth state listener
-      const unsubscribe = onFirebaseAuthChange((firebaseUser) => {
-        if (firebaseUser) {
-          setUser({
-            uid: firebaseUser.uid,
-            email: firebaseUser.email,
-            displayName: firebaseUser.displayName,
-            photoURL: firebaseUser.photoURL,
-            provider: "firebase",
-          })
-        } else {
-          // Firebase এ logged out — demo auth চেক করো
-          const demoAuthed = sessionStorage.getItem("rm_admin_authed") === "1"
-          if (demoAuthed) {
-            setUser({
-              uid: "demo-admin",
-              email: adminSecurity.EMAIL,
-              displayName: "Admin (Demo)",
-              photoURL: null,
-              provider: "demo",
-            })
-          } else {
-            setUser(null)
-          }
-        }
+    let active = true
+
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!active) return
+        const session = data.session
+        setUser(session?.user ? { id: session.user.id, email: session.user.email ?? null } : null)
         setLoading(false)
       })
-      return unsubscribe
-    } else {
-      // Demo mode — sessionStorage থেকে auth state পড়ো
-      const demoAuthed = sessionStorage.getItem("rm_admin_authed") === "1"
-      if (demoAuthed) {
-        setUser({
-          uid: "demo-admin",
-          email: adminSecurity.EMAIL,
-          displayName: "Admin (Demo)",
-          photoURL: null,
-          provider: "demo",
-        })
-      }
+      .catch(() => {
+        if (active) setLoading(false)
+      })
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return
+      setUser(session?.user ? { id: session.user.id, email: session.user.email ?? null } : null)
       setLoading(false)
+    })
+
+    return () => {
+      active = false
+      sub.subscription.unsubscribe()
     }
   }, [])
 
-  const login = useCallback(async (usernameOrEmail: string, password: string): Promise<{ success: boolean; error?: string }> => {
-    let resolvedEmail = usernameOrEmail.trim().toLowerCase()
-    if (resolvedEmail === "muntasir" || resolvedEmail === "admin") {
-      resolvedEmail = adminSecurity.EMAIL.toLowerCase()
+  const login = useCallback(async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
+    const cleanEmail = email.trim().toLowerCase()
+    if (!cleanEmail || !password) return { success: false, error: "ইমেইল ও পাসওয়ার্ড দুটোই দিন। / Email and password are required." }
+
+    if (adminSecurity.isLocked()) {
+      return { success: false, error: `অনেকবার ভুল হয়েছে। ${adminSecurity.lockRemainingMin()} মিনিট পরে চেষ্টা করুন।` }
     }
 
-    // Firebase Auth attempt
-    if (isFirebaseConfigured) {
-      try {
-        await firebaseLogin(resolvedEmail, password)
-        return { success: true }
-      } catch (err: any) {
-        // Firebase login failed — fall through to demo check
-      }
-    }
-    // Demo fallback (always available)
-    if (adminSecurity.isLocked()) {
-      return { success: false, error: `Account locked. Try again in ${adminSecurity.lockRemainingMin()} min.` }
-    }
-    if (/['"<>;]|--|\bOR\b|\bUNION\b/i.test(resolvedEmail)) {
-      return { success: false, error: "Invalid characters detected." }
-    }
-    if (resolvedEmail === adminSecurity.EMAIL.toLowerCase() && password === adminSecurity.PASSWORD) {
-      adminSecurity.reset()
-      sessionStorage.setItem("rm_admin_authed", "1")
-      setUser({
-        uid: "demo-admin",
-        email: adminSecurity.EMAIL,
-        displayName: "Admin (Demo)",
-        photoURL: null,
-        provider: "demo",
-      })
-      return { success: true }
-    } else {
+    const { data, error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password })
+
+    if (error) {
       adminSecurity.registerFail()
       if (adminSecurity.isLocked()) {
-        return { success: false, error: "5 failed attempts — account locked for 10 minutes." }
+        return { success: false, error: "৫ বার ভুল হয়েছে — ১০ মিনিটের জন্য লক করা হলো।" }
       }
-      return { success: false, error: `Invalid credentials. ${adminSecurity.failsLeft()} attempt(s) left.` }
+      return { success: false, error: friendlyError(error.message) }
     }
+
+    adminSecurity.reset()
+    setUser(data.user ? { id: data.user.id, email: data.user.email ?? null } : null)
+    return { success: true }
   }, [])
 
   const logout = useCallback(async () => {
-    if (isFirebaseConfigured) {
-      await firebaseLogout()
+    try {
+      await supabase.auth.signOut()
+    } catch {
+      /* ignore — clear the local session anyway */
     }
-    sessionStorage.removeItem("rm_admin_authed")
     sessionStorage.removeItem("rm_admin_2fa")
     setUser(null)
     window.location.href = "/"
   }, [])
 
   const changeCredentials = useCallback(async (opts: { currentPassword: string; newEmail?: string; newPassword: string }): Promise<{ success: boolean; error?: string }> => {
-    // Firebase mode: reauthenticate then update
-    if (isFirebaseConfigured && user?.provider === "firebase") {
-      try {
-        await reauthenticateUser(opts.currentPassword)
-        if (opts.newEmail) {
-          await updateUserEmail(opts.newEmail)
-        }
-        if (opts.newPassword) {
-          await updateUserPassword(opts.newPassword)
-        }
-        return { success: true }
-      } catch (err: any) {
-        const msg = err?.message || String(err)
-        if (msg.includes("auth/email-already-in-use")) return { success: false, error: "Email already in use." }
-        if (msg.includes("auth/wrong-password") || msg.includes("auth/invalid-credential")) return { success: false, error: "Current password is incorrect." }
-        if (msg.includes("auth/weak-password")) return { success: false, error: "New password is too weak (min 6 chars)." }
-        if (msg.includes("auth/too-many-requests")) return { success: false, error: "Too many attempts. Try again later." }
-        return { success: false, error: `Firebase error: ${msg.slice(0, 80)}` }
-      }
+    if (!user?.email) return { success: false, error: "লগইন করা নেই। / Not signed in." }
+
+    // Re-authenticate first: Supabase requires a recent session for these changes.
+    const { error: reauthError } = await supabase.auth.signInWithPassword({
+      email: user.email,
+      password: opts.currentPassword,
+    })
+    if (reauthError) return { success: false, error: "বর্তমান পাসওয়ার্ড ভুল। / Current password is incorrect." }
+
+    if (opts.newEmail && opts.newEmail.trim().toLowerCase() !== user.email) {
+      const { error } = await supabase.auth.updateUser({ email: opts.newEmail.trim().toLowerCase() })
+      if (error) return { success: false, error: friendlyError(error.message) }
     }
-    // Demo mode: verify current password then update localStorage
-    if (opts.currentPassword !== adminSecurity.PASSWORD) {
-      return { success: false, error: "Current password is incorrect." }
-    }
-    if (opts.newEmail) {
-      adminSecurity.updateCreds(opts.newEmail, opts.newPassword || adminSecurity.PASSWORD)
-    }
+
     if (opts.newPassword) {
-      adminSecurity.updateCreds(opts.newEmail || adminSecurity.EMAIL, opts.newPassword)
+      if (opts.newPassword.length < 8) {
+        return { success: false, error: "নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে। / New password must be at least 8 characters." }
+      }
+      const { error } = await supabase.auth.updateUser({ password: opts.newPassword })
+      if (error) return { success: false, error: friendlyError(error.message) }
     }
-    setUser(prev => prev ? { ...prev, email: opts.newEmail || prev.email } : prev)
+
     return { success: true }
   }, [user])
 
+  const sendPasswordReset = useCallback(async (email: string): Promise<{ success: boolean; error?: string }> => {
+    const cleanEmail = email.trim().toLowerCase()
+    if (!cleanEmail) return { success: false, error: "ইমেইল দিন। / Enter your email." }
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo: `${window.location.origin}/`,
+    })
+    if (error) return { success: false, error: friendlyError(error.message) }
+    return { success: true }
+  }, [])
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, changeCredentials, isFirebaseConfigured }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, changeCredentials, sendPasswordReset }}>
       {children}
     </AuthContext.Provider>
   )
@@ -186,5 +154,3 @@ export function useAuth() {
   }
   return context
 }
-
-export { isFirebaseConfigured }

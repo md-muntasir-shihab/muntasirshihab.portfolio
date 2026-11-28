@@ -10,7 +10,7 @@ Allow: /contact
 Allow: /cv
 
 # Admin routes are private — do not index
-Disallow: /xk9-admin-portal-2025
-Disallow: /xk9-admin-portal-2025/
+Disallow: /izuYwWmTZPS66Zydtxi8
+Disallow: /izuYwWmTZPS66Zydtxi8/
 
 Sitemap: https://muntasirshihab.com/sitemap.xml

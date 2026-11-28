@@ -8,11 +8,22 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import Papa from "papaparse"
-import Editor from "@monaco-editor/react"
-import EmailEditor from "react-email-editor"
 import { sendCustomEmail, sendContactNotification, sendVisitorConfirmation, sendCvDownloadNotification } from "../../lib/email"
 
 const t = (en: string, bn: string, lang: Lang) => (lang === "bn" ? bn : en)
+
+// One shared mapping from the saved email settings to the sender config, so
+// every send path (bulk, retry, compose) uses the same From name, Reply-To,
+// signature and footer.
+const buildEmailConfig = (settings: any) => ({
+  resendApiKey: settings?.resendApiKey || undefined,
+  emailFrom: settings?.fromEmail || undefined,
+  emailTo: settings?.adminEmail || undefined,
+  fromName: settings?.fromName || undefined,
+  replyTo: settings?.replyTo || undefined,
+  footerText: settings?.footerText || undefined,
+  signatureHtml: settings?.signatureHtml || undefined,
+})
 
 export default function EmailManager({ lang, initialTab }: { lang: Lang; initialTab?: string }) {
   // Map URL sub-path keys → internal tab IDs
@@ -562,15 +573,15 @@ function EmailContacts({ lang }: { lang: Lang }) {
 
       {/* Add Contact Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#0f0f18] border border-white/10 rounded-[20px] max-w-lg w-full overflow-hidden shadow-2xl animate-scaleUp">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#0f0f18] border border-white/10 rounded-[20px] max-w-lg w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl animate-scaleUp">
             <div className="px-5 py-4 border-b border-white/7.000000000000001 flex justify-between items-center bg-white/1">
               <h3 className="font-bold text-[16px] text-white">{t("Add New Contact", "নতুন কন্ট্যাক্ট যোগ করুন", lang)}</h3>
               <button onClick={() => setShowAddModal(false)} title={t("Close Modal", "বন্ধ করুন", lang)} className="text-[#8a8f9c] hover:text-white transition">
                 <X size={18} />
               </button>
             </div>
-            <form onSubmit={handleAddSubmit} className="p-5 space-y-4">
+            <form onSubmit={handleAddSubmit} className="p-4 sm:p-5 space-y-4 overflow-y-auto overscroll-contain">
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="add-contact-name" className="text-[11.5px] text-mute font-semibold">{t("Full Name", "সম্পূর্ণ নাম", lang)} *</label>
@@ -868,10 +879,7 @@ function EmailCompose({ lang, initialTo, initialName, initialSubject }: { lang: 
         subject,
         message,
         templateId: "custom", // uses plain body override
-        config: {
-          resendApiKey: emailSettings.resendApiKey || undefined,
-          emailFrom: emailSettings.fromEmail || undefined,
-        },
+        config: buildEmailConfig(emailSettings),
       })
 
       const newLog: EmailLog = {
@@ -1036,17 +1044,12 @@ function EmailCompose({ lang, initialTo, initialName, initialSubject }: { lang: 
         <div>
           <label className="text-[11.5px] text-mute font-semibold">{t("Message Body (HTML support)", "ইমেইলের বক্তব্য (HTML সাপোর্ট)", lang)}</label>
           <div className="border border-white/12 rounded-lg overflow-hidden mt-1.5">
-            <Editor
-              height="260px"
-              defaultLanguage="html"
-              theme="vs-dark"
+<textarea
               value={message}
-              onChange={(val) => setMessage(val || "")}
-              options={{
-                minimap: { enabled: false },
-                fontSize: 13,
-                wordWrap: "on",
-              }}
+              onChange={(e) => setMessage(e.target.value)}
+              spellCheck={false}
+              aria-label={t("HTML body", "HTML বডি", lang)}
+              className="w-full h-[260px] p-3 bg-[#0b0b10] text-[#d7dae2] font-mono text-[12.5px] leading-relaxed outline-none resize-y border border-white/10 rounded-lg"
             />
           </div>
         </div>
@@ -1125,11 +1128,8 @@ function EmailTemplates({ lang }: { lang: Lang }) {
   const [editorMode, setEditorMode] = useState<"list" | "edit" | "create">("list")
   const [editingTemplate, setEditingTemplate] = useState<EmailTemplate | null>(null)
   
-  // Builder tab: Visual Editor vs Code (Monaco) Editor
+  // Builder tab: live preview vs HTML source
   const [builderTab, setBuilderTab] = useState<"visual" | "code">("visual")
-
-  // Refs for Drag & Drop Editor
-  const emailEditorRef = useRef<any>(null)
 
   // Local Form state
   const [name, setName] = useState("")
@@ -1155,21 +1155,7 @@ function EmailTemplates({ lang }: { lang: Lang }) {
     setHtmlBody(tpl.bodyHtml)
     setCategory(tpl.category || "Marketing")
     setEditorMode("edit")
-    const isVisual = tpl.designJson || tpl.bodyHtml.startsWith("{") || tpl.bodyHtml.includes("unlayer") || !tpl.bodyHtml
-    setBuilderTab(isVisual ? "visual" : "code")
-  }
-
-  // Load design template to visual builder when loaded
-  const onVisualEditorLoad = () => {
-    const designStr = editingTemplate?.designJson || (editingTemplate?.bodyHtml?.startsWith("{") ? editingTemplate.bodyHtml : null)
-    if (designStr) {
-      try {
-        const jsonDesign = JSON.parse(designStr)
-        emailEditorRef.current?.editor?.loadDesign(jsonDesign)
-      } catch (err) {
-        console.warn("Could not parse visual layout json:", err)
-      }
-    }
+    setBuilderTab("visual")
   }
 
   // Save template action
@@ -1224,15 +1210,7 @@ function EmailTemplates({ lang }: { lang: Lang }) {
       setEditingTemplate(null)
     }
 
-    if (builderTab === "visual") {
-      emailEditorRef.current?.editor?.exportHtml((data: any) => {
-        const { design, html } = data
-        // We save the JSON string to bodyHtml to preserve visual editing
-        saveWithHtml(html, JSON.stringify(design))
-      })
-    } else {
-      saveWithHtml(htmlBody)
-    }
+    saveWithHtml(htmlBody)
   }
 
   // Delete Template
@@ -1381,27 +1359,22 @@ function EmailTemplates({ lang }: { lang: Lang }) {
       {/* Workspace Editors */}
       <div className="border border-white/10 rounded-xl overflow-hidden min-h-[500px] bg-black/25 flex flex-col justify-stretch">
         {builderTab === "visual" ? (
-          <div className="flex-1 flex flex-col min-h-[500px]">
-            <EmailEditor
-              ref={emailEditorRef}
-              onLoad={onVisualEditorLoad}
-              minHeight="550px"
-              style={{ flex: 1 }}
+          <div className="flex-1 min-h-[500px] bg-white">
+            <iframe
+              title={t("Email preview", "ইমেইল প্রিভিউ", lang)}
+              srcDoc={htmlBody || "<p style='font-family:sans-serif;color:#666;padding:24px'>Nothing to preview yet — switch to the HTML tab and write some markup.</p>"}
+              className="w-full min-h-[500px] h-full border-0 bg-white"
+              sandbox="allow-same-origin"
             />
           </div>
         ) : (
           <div className="flex-1 min-h-[500px] flex flex-col">
-            <Editor
-              height="500px"
-              defaultLanguage="html"
-              theme="vs-dark"
+<textarea
               value={htmlBody}
-              onChange={(val) => setHtmlBody(val || "")}
-              options={{
-                minimap: { enabled: false },
-                fontSize: 13,
-                wordWrap: "on",
-              }}
+              onChange={(e) => setHtmlBody(e.target.value)}
+              spellCheck={false}
+              aria-label={t("HTML body", "HTML বডি", lang)}
+              className="w-full h-[500px] p-3 bg-[#0b0b10] text-[#d7dae2] font-mono text-[12.5px] leading-relaxed outline-none resize-y border border-white/10 rounded-lg"
             />
           </div>
         )}
@@ -1461,11 +1434,7 @@ function EmailLogs({ lang }: { lang: Lang }) {
     setRetryingId(log.id)
     toast.loading(t("Retrying email send...", "ইমেইল পুনরায় পাঠানোর চেষ্টা করা হচ্ছে...", lang), { id: log.id })
     
-    const emailCfg = {
-      resendApiKey: (emailSettings as any).resendApiKey || undefined,
-      emailFrom: emailSettings.fromEmail || undefined,
-      emailTo: emailSettings.adminEmail || undefined
-    }
+    const emailCfg = buildEmailConfig(emailSettings)
 
     let result = false
     try {
@@ -1648,7 +1617,6 @@ function EmailSettingsManager({ lang }: { lang: Lang }) {
   const [sendAutoReply, setSendAutoReply] = useState(emailSettings.sendAutoReply !== false)
   const [sendAdminNotify, setSendAdminNotify] = useState(emailSettings.sendAdminNotify !== false)
   const [sendCvNotify, setSendCvNotify] = useState(emailSettings.sendCvNotify !== false)
-  const [sendVisitorNotify, setSendVisitorNotify] = useState(emailSettings.sendVisitorNotify === true)
   const [footerText, setFooterText] = useState(emailSettings.footerText || "© 2026 MD Muntasir Shihab. All rights reserved.")
   const [signatureHtml, setSignatureHtml] = useState(emailSettings.signatureHtml || "")
   
@@ -1667,7 +1635,6 @@ function EmailSettingsManager({ lang }: { lang: Lang }) {
       sendAutoReply,
       sendAdminNotify,
       sendCvNotify,
-      sendVisitorNotify,
       footerText,
       signatureHtml,
       resendApiKey,
@@ -1785,13 +1752,6 @@ function EmailSettingsManager({ lang }: { lang: Lang }) {
                 label: t("Send CV Download Alert", "সিভি ডাউনলোডে এডমিনকে ইমেইল পাঠান", lang),
                 desc: t("Alert admin with visitor geo-location whenever CV is downloaded", "সিভি ডাউনলোড হলে ভিজিটরের লোকেশনসহ এডমিনকে ইমেইল পাঠাবে", lang)
               },
-              {
-                id: "sendVisitorNotify",
-                checked: sendVisitorNotify,
-                onChange: setSendVisitorNotify,
-                label: t("Send Visitor Entry Alert", "নতুন ভিজিটর প্রবেশে এডমিনকে ইমেইল পাঠান", lang),
-                desc: t("Alert admin whenever a new visitor visits the site landing (optional)", "নতুন কোনো ব্যক্তি সাইটে প্রবেশ করলে এডমিনকে মেইল করবে (ঐচ্ছিক)", lang)
-              }
             ].map((trigger) => (
               <label key={trigger.id} className="flex items-start gap-3 p-3 rounded-xl bg-white/1.5 border border-white/4 cursor-pointer hover:bg-white/3 transition">
                 <input

@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="light">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 
     <!-- Primary SEO -->
     <title>MD MUNTASIR SHIHAB — Statistics Student | Graphic Designer & Web Developer</title>
@@ -14,7 +14,19 @@
 
     <!-- PWA -->
     <link rel="manifest" href="/manifest.json" />
-    <meta name="theme-color" content="#e7b84b" />
+    <meta name="theme-color" content="#fafaf9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0b" media="(prefers-color-scheme: dark)" />
+    <script>
+      // Apply the saved theme before first paint (avoids a light flash for dark users)
+      try {
+        var t = localStorage.getItem("rm_theme_v2");
+        if (t === "dark") {
+          document.documentElement.classList.add("dark");
+          document.documentElement.style.colorScheme = "dark";
+        }
+      } catch (e) {}
+    </script>
+    <meta name="color-scheme" content="dark light" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2314141f'/%3E%3Ctext x='50%25' y='55%25' font-family='Arial' font-size='28' font-weight='bold' fill='%23e7b84b' text-anchor='middle' dominant-baseline='middle'%3EMS%3C/text%3E%3C/svg%3E" />
     <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%2314141f'/%3E%3Ctext x='50%25' y='55%25' font-family='Arial' font-size='80' font-weight='bold' fill='%23e7b84b' text-anchor='middle' dominant-baseline='middle'%3EMS%3C/text%3E%3C/svg%3E" />
 
@@ -32,10 +44,20 @@
     <meta name="twitter:title" content="MD MUNTASIR SHIHAB — Portfolio" />
     <meta name="twitter:description" content="Graphic Designer, Web Developer & Statistics Student from Bangladesh." />
 
-    <!-- Fonts -->
+    <!-- Fonts (loaded non-blocking: the page paints with the fallback font,
+         then swaps once Outfit / JetBrains Mono / Noto Sans Bengali arrive) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'">
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap"
+        rel="stylesheet">
+    </noscript>
 
     <!-- JSON-LD Structured Data -->
     <script type="application/ld+json">

@@ -57,14 +57,58 @@ export interface EmailConfig {
   resendApiKey?: string
   emailFrom?: string
   emailTo?: string
+  /** Display name used in the From header (admin "From name" setting) */
+  fromName?: string
+  /** Address that receives replies (admin "Reply-To" setting) */
+  replyTo?: string
+  /** Footer line appended to every outgoing message */
+  footerText?: string
+  /** HTML signature appended to every outgoing message */
+  signatureHtml?: string
 }
 
 /** Resolve active config — dynamic overrides from admin DB take priority */
 function resolveConfig(config?: EmailConfig) {
+  const rawFrom = config?.emailFrom || EMAIL_FROM
+  const fromName = config?.fromName || undefined
   return {
     apiKey: config?.resendApiKey || RESEND_API_KEY,
-    from: config?.emailFrom || EMAIL_FROM,
+    // Resend accepts "Display Name <address>"
+    from: fromName && rawFrom.includes("@") ? `${fromName} <${rawFrom}>` : rawFrom,
     to: config?.emailTo || EMAIL_TO,
+    replyTo: config?.replyTo || undefined,
+    footerText: config?.footerText || undefined,
+    signatureHtml: config?.signatureHtml || undefined,
+  }
+}
+
+/**
+ * Append the admin-configured signature + footer so those two settings
+ * actually show up in every message that leaves the site.
+ */
+function withBranding(html: string, cfg: { footerText?: string; signatureHtml?: string }): string {
+  const extra = [
+    cfg.signatureHtml
+      ? `<div style="margin-top:20px;padding-top:16px;border-top:1px solid rgba(231,184,75,0.18)">${cfg.signatureHtml}</div>`
+      : "",
+    cfg.footerText
+      ? `<div style="text-align:center;font-size:11px;color:#777;margin-top:16px">${cfg.footerText}</div>`
+      : "",
+  ].join("")
+  return extra ? `${html}${extra}` : html
+}
+
+/** Build the Resend payload headers/body once, including Reply-To + branding. */
+function buildPayload(
+  cfg: { from: string; replyTo?: string; footerText?: string; signatureHtml?: string },
+  payload: { to: string[]; subject: string; html: string }
+) {
+  return {
+    from: cfg.from,
+    to: payload.to,
+    subject: payload.subject,
+    html: withBranding(payload.html, cfg),
+    ...(cfg.replyTo ? { reply_to: cfg.replyTo } : {}),
   }
 }
 
@@ -72,7 +116,8 @@ function resolveConfig(config?: EmailConfig) {
  * Contact form message থেকে admin কে email পাঠাও
  */
 export async function sendContactNotification(data: ContactEmailData, config?: EmailConfig): Promise<boolean> {
-  const { apiKey, from, to } = resolveConfig(config)
+  const cfg = resolveConfig(config)
+  const { apiKey } = cfg
 
   if (!apiKey) {
     console.warn("[Email] RESEND_API_KEY not configured")
@@ -80,9 +125,8 @@ export async function sendContactNotification(data: ContactEmailData, config?: E
   }
 
   try {
-    const response = await fetchWithCorsProxy(apiKey, {
-      from,
-      to: [to],
+    const response = await fetchWithCorsProxy(apiKey, buildPayload(cfg, {
+      to: [cfg.to],
       subject: data.subject || `portfolio থেকে নতুন মেসেজ — ${data.name}`,
       html: data.html || `
         <div style="font-family: 'Segoe UI', sans-serif; max-width: 560px; margin: 0 auto; background: #0f0f18; color: #e0e0e0; padding: 32px; border-radius: 16px; border: 1px solid rgba(231,184,75,0.2);">
@@ -116,7 +160,7 @@ export async function sendContactNotification(data: ContactEmailData, config?: E
           </div>
         </div>
       `,
-    })
+    }))
 
     if (!response.ok) {
       const err = await response.text()
@@ -137,14 +181,14 @@ export async function sendContactNotification(data: ContactEmailData, config?: E
  * CV Download notification email
  */
 export async function sendCvDownloadNotification(ip: string, country: string = "", config?: EmailConfig): Promise<boolean> {
-  const { apiKey, from, to } = resolveConfig(config)
+  const cfg = resolveConfig(config)
+  const { apiKey } = cfg
 
   if (!apiKey) return false
 
   try {
-    const response = await fetchWithCorsProxy(apiKey, {
-      from,
-      to: [to],
+    const response = await fetchWithCorsProxy(apiKey, buildPayload(cfg, {
+      to: [cfg.to],
       subject: `📄 CV Download — ${country || "Unknown"} (${ip})`,
       html: `
         <div style="font-family: sans-serif; max-width: 480px; margin: 0 auto; background: #0f0f18; color: #e0e0e0; padding: 24px; border-radius: 12px; border: 1px solid rgba(231,184,75,0.2);">
@@ -157,7 +201,7 @@ export async function sendCvDownloadNotification(ip: string, country: string = "
           </div>
         </div>
       `,
-    })
+    }))
 
     return response.ok
   } catch {
@@ -174,13 +218,13 @@ export async function sendVisitorConfirmation(
   originalMessage: string,
   config?: EmailConfig & { subject?: string; html?: string }
 ): Promise<boolean> {
-  const { apiKey, from } = resolveConfig(config)
+  const cfg = resolveConfig(config)
+  const { apiKey } = cfg
 
   if (!apiKey) return false
 
   try {
-    const response = await fetchWithCorsProxy(apiKey, {
-      from,
+    const response = await fetchWithCorsProxy(apiKey, buildPayload(cfg, {
       to: [toEmail],
       subject: config?.subject || `Thank you for contacting ${SITE_NAME}`,
       html: config?.html || `
@@ -206,7 +250,7 @@ export async function sendVisitorConfirmation(
           </div>
         </div>
       `,
-    })
+    }))
 
     if (!response.ok) {
       const errText = await response.text()
@@ -405,7 +449,8 @@ export async function sendCustomEmail(opts: {
   templateId: string
   config?: EmailConfig
 }): Promise<{ success: boolean; error?: string }> {
-  const { apiKey, from } = resolveConfig(opts.config)
+  const cfg = resolveConfig(opts.config)
+  const { apiKey } = cfg
   if (!apiKey) {
     const msg = "RESEND_API_KEY not configured for custom email"
     console.warn("[Email]", msg)
@@ -440,7 +485,7 @@ export async function sendCustomEmail(opts: {
   }
 
   try {
-    const response = await fetchWithCorsProxy(apiKey, { from, to: [opts.to], subject, html })
+    const response = await fetchWithCorsProxy(apiKey, buildPayload(cfg, { to: [opts.to], subject, html }))
 
     if (!response.ok) {
       let errText = ""

@@ -2,13 +2,17 @@ import { useState } from "react"
 import { useStore } from "../../lib/store"
 import { uploadImage } from "../../lib/supabase"
 import { type Lang } from "../../lib/data"
-import { Plus, Trash2, ArrowUp, ArrowDown, Edit2, Check, X, Upload, Loader } from "lucide-react"
+import { sortPosts, postStatus, formatPostDateTime, toDateTimeInput, fromDateTimeInput, readingTime } from "../../lib/blog"
+import { Plus, Trash2, Edit2, Check, X, Upload, Loader, CalendarClock, Globe } from "lucide-react"
+import { toast } from "sonner"
 
 const t = (en: string, bn: string, lang: Lang) => (lang === "bn" ? bn : en)
 
 interface BlogPost {
   slug: string
   date: string
+  publishedAt?: string
+  draft?: boolean
   read: string
   title: { en: string; bn: string }
   excerpt: { en: string; bn: string }
@@ -25,7 +29,9 @@ export default function BlogManager({ lang }: { lang: Lang }) {
   const [currentItem, setCurrentItem] = useState<BlogPost>({
     slug: "",
     date: new Date().toISOString().split("T")[0],
-    read: "5 min read",
+    publishedAt: new Date().toISOString(),
+    draft: false,
+    read: "",
     title: { en: "", bn: "" },
     excerpt: { en: "", bn: "" },
     content: { en: "", bn: "" },
@@ -57,7 +63,7 @@ export default function BlogManager({ lang }: { lang: Lang }) {
         setCurrentItem((prev) => ({ ...prev, images: [...(prev.images || []), ...galleryUrls] }))
       }
     } catch (err: any) {
-      alert(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
+      toast.error(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
     } finally {
       setUploadingImageState(false)
     }
@@ -76,7 +82,7 @@ export default function BlogManager({ lang }: { lang: Lang }) {
       const currentGallery = currentItem.images || []
       setCurrentItem((prev) => ({ ...prev, images: [...currentGallery, ...urls] }))
     } catch (err: any) {
-      alert(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
+      toast.error(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
     } finally {
       setUploadingGallery(false)
     }
@@ -105,6 +111,8 @@ export default function BlogManager({ lang }: { lang: Lang }) {
     setCurrentItem({
       slug: base.slug || "",
       date: base.date || "",
+      publishedAt: base.publishedAt || (base.date ? new Date(`${base.date}T09:00:00`).toISOString() : new Date().toISOString()),
+      draft: base.draft === true,
       read: base.read || "",
       title: base.title ? { ...base.title } : { en: "", bn: "" },
       excerpt: base.excerpt ? { ...base.excerpt } : { en: "", bn: "" },
@@ -121,7 +129,9 @@ export default function BlogManager({ lang }: { lang: Lang }) {
     setCurrentItem({
       slug: "",
       date: new Date().toISOString().split("T")[0],
-      read: "5 min read",
+      publishedAt: new Date().toISOString(),
+      draft: false,
+      read: "",
       title: { en: "", bn: "" },
       excerpt: { en: "", bn: "" },
       content: { en: "", bn: "" },
@@ -133,7 +143,7 @@ export default function BlogManager({ lang }: { lang: Lang }) {
 
   const handleSaveItem = async () => {
     if (!currentItem.title.en.trim() || !currentItem.slug.trim()) {
-      alert(t("Title and Slug are required!", "শিরোনাম এবং স্ল্যাগ পূরণ করা আবশ্যক!", lang))
+      toast.error(t("Title and Slug are required!", "শিরোনাম এবং স্ল্যাগ পূরণ করা আবশ্যক!", lang))
       return
     }
 
@@ -144,19 +154,27 @@ export default function BlogManager({ lang }: { lang: Lang }) {
       .replace(/[^a-z0-9 -]/g, "")
       .replace(/\s+/g, "-")
 
-    const itemToSave = { ...currentItem, slug: formattedSlug }
+    // The publish timestamp is the source of truth: the human date and the
+    // reading time are derived from it, so nothing has to be kept in sync by hand.
+    const itemToSave: BlogPost = {
+      ...currentItem,
+      slug: formattedSlug,
+      publishedAt: currentItem.publishedAt || new Date().toISOString(),
+      date: (currentItem.publishedAt || new Date().toISOString()).slice(0, 10),
+      read: currentItem.read?.trim() || readingTime(currentItem as any),
+    }
 
     let updatedList = [...blogPosts]
     if (isNew) {
       // Check for duplicate slugs
       if (updatedList.some((b) => b.slug === formattedSlug)) {
-        alert(t("Slug already exists! Please use a unique slug.", "স্ল্যাগ ইতিমধ্যে রয়েছে! অনুগ্রহ করে একটি ইউনিক স্ল্যাগ ব্যবহার করুন।", lang))
+        toast.error(t("Slug already exists! Please use a unique slug.", "স্ল্যাগ ইতিমধ্যে রয়েছে! অনুগ্রহ করে একটি ইউনিক স্ল্যাগ ব্যবহার করুন।", lang))
         return
       }
       updatedList.push(itemToSave)
     } else if (editingIdx !== null && editingIdx >= 0) {
       if (updatedList.some((b, idx) => b.slug === formattedSlug && idx !== editingIdx)) {
-        alert(t("Slug already exists! Please use a unique slug.", "স্ল্যাগ ইতিমধ্যে রয়েছে! অনুগ্রহ করে একটি ইউনিক স্ল্যাগ ব্যবহার করুন।", lang))
+        toast.error(t("Slug already exists! Please use a unique slug.", "স্ল্যাগ ইতিমধ্যে রয়েছে! অনুগ্রহ করে একটি ইউনিক স্ল্যাগ ব্যবহার করুন।", lang))
         return
       }
       updatedList[editingIdx] = itemToSave
@@ -170,16 +188,6 @@ export default function BlogManager({ lang }: { lang: Lang }) {
   const handleDeleteItem = async (index: number) => {
     if (!confirm(t("Are you sure you want to delete this blog post?", "আপনি কি নিশ্চিত যে আপনি এই ব্লগটি মুছতে চান?", lang))) return
     const updatedList = blogPosts.filter((_, i) => i !== index)
-    await updateBlogPosts(updatedList)
-  }
-
-  const handleMove = async (index: number, direction: "up" | "down") => {
-    const updatedList = [...blogPosts]
-    const target = direction === "up" ? index - 1 : index + 1
-    if (target < 0 || target >= blogPosts.length) return
-    const temp = updatedList[index]
-    updatedList[index] = updatedList[target]
-    updatedList[target] = temp
     await updateBlogPosts(updatedList)
   }
 
@@ -327,25 +335,67 @@ export default function BlogManager({ lang }: { lang: Lang }) {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="md:col-span-2 grid sm:grid-cols-2 gap-4">
               <div>
-                <label className="text-[12px] text-[#9aa0ad] font-[600]">{t("Publish Date", "প্রকাশের তারিখ", lang)}</label>
+                <label htmlFor="blog-publish-at" className="text-[12px] text-[#9aa0ad] font-[600]">
+                  {t("Publish date & time", "প্রকাশের তারিখ ও সময়", lang)}
+                </label>
                 <input
-                  title={t("Publish Date", "প্রকাশের তারিখ", lang)}
-                  type="date"
-                  value={currentItem.date}
-                  onChange={(e) => setCurrentItem({ ...currentItem, date: e.target.value })}
+                  id="blog-publish-at"
+                  type="datetime-local"
+                  value={toDateTimeInput(currentItem.publishedAt)}
+                  onChange={(e) => setCurrentItem({ ...currentItem, publishedAt: fromDateTimeInput(e.target.value) })}
                   className="w-full mt-[6px] px-3 h-[40px] rounded-[9px] bg-[#1a1a24] border border-white/[0.12] outline-none text-[#e8e9ef] text-[13px]"
                 />
+                <p className="text-[11px] text-[#7e8391] mt-1.5 leading-relaxed">
+                  {postStatus(currentItem as any) === "scheduled"
+                    ? t(`Scheduled — goes live automatically on ${formatPostDateTime(currentItem as any, lang)}.`, `${formatPostDateTime(currentItem as any, lang)}-এ স্বয়ংক্রিয়ভাবে লাইভ হবে।`, lang)
+                    : t("Posts are ordered newest-first automatically. Pick a future time to schedule.", "পোস্টগুলো স্বয়ংক্রিয়ভাবে নতুন-থেকে-পুরোনো সাজানো হয়। ভবিষ্যতের সময় দিলে শিডিউল হয়ে যাবে।", lang)}
+                </p>
+                <div className="flex gap-2 mt-2">
+                  <button
+                    type="button"
+                    onClick={() => setCurrentItem({ ...currentItem, publishedAt: new Date().toISOString(), draft: false })}
+                    className="px-2.5 h-[26px] rounded-full bg-white/[0.05] border border-white/10 hover:bg-white/[0.09] text-[11px] text-[#d2d5de] cursor-pointer"
+                  >
+                    {t("Now", "এখন", lang)}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentItem({ ...currentItem, publishedAt: new Date(Date.now() + 86400000).toISOString() })}
+                    className="px-2.5 h-[26px] rounded-full bg-white/[0.05] border border-white/10 hover:bg-white/[0.09] text-[11px] text-[#d2d5de] cursor-pointer"
+                  >
+                    {t("Tomorrow", "আগামীকাল", lang)}
+                  </button>
+                </div>
               </div>
-              <div>
-                <label className="text-[12px] text-[#9aa0ad] font-[600]">{t("Read Time", "পড়ার সময়কাল", lang)}</label>
-                <input
-                  title={t("Read Time", "পড়ার সময়কাল", lang)}
-                  value={currentItem.read}
-                  onChange={(e) => setCurrentItem({ ...currentItem, read: e.target.value })}
-                  className="w-full mt-[6px] px-3 h-[40px] rounded-[9px] bg-black/25 border border-white/[0.12] outline-none text-[#e8e9ef] text-[13.5px]"
-                />
+
+              <div className="space-y-3">
+                <div>
+                  <label className="text-[12px] text-[#9aa0ad] font-[600]">{t("Visibility", "দৃশ্যমানতা", lang)}</label>
+                  <label className="mt-[6px] flex items-center gap-2.5 px-3 h-[40px] rounded-[9px] bg-black/25 border border-white/[0.12] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={currentItem.draft === true}
+                      onChange={(e) => setCurrentItem({ ...currentItem, draft: e.target.checked })}
+                      className="w-4 h-4 rounded accent-[#e7b84b] cursor-pointer"
+                    />
+                    <span className="text-[12.5px] text-[#c9ccd6]">
+                      {currentItem.draft ? t("Draft — hidden from the site", "ড্রাফট — সাইটে দেখাবে না", lang) : t("Published", "প্রকাশিত", lang)}
+                    </span>
+                  </label>
+                </div>
+                <div>
+                  <label htmlFor="blog-read" className="text-[12px] text-[#9aa0ad] font-[600]">{t("Read Time", "পড়ার সময়কাল", lang)}</label>
+                  <input
+                    id="blog-read"
+                    value={currentItem.read}
+                    onChange={(e) => setCurrentItem({ ...currentItem, read: e.target.value })}
+                    placeholder={t("auto", "স্বয়ংক্রিয়", lang)}
+                    className="w-full mt-[6px] px-3 h-[40px] rounded-[9px] bg-black/25 border border-white/[0.12] outline-none text-[#e8e9ef] text-[13.5px]"
+                  />
+                  <p className="text-[11px] text-[#7e8391] mt-1.5">{t("Leave empty to calculate from the content.", "খালি রাখলে কনটেন্ট থেকে হিসাব হবে।", lang)}</p>
+                </div>
               </div>
             </div>
 
@@ -443,48 +493,72 @@ export default function BlogManager({ lang }: { lang: Lang }) {
           </div>
         </div>
       ) : (
-        // List View
+        // List View — always ordered by publish time, newest first
+        <div className="space-y-3">
+          <div className="flex items-start gap-2 px-1 text-[11.5px] text-[#7e8391] leading-relaxed">
+            <CalendarClock size={13} className="mt-[2px] shrink-0 text-[#e7c879]" />
+            <span>
+              {t("Ordered automatically by publish time — the newest post always leads the blog page. A future time schedules the post, a draft stays hidden.",
+                 "প্রকাশের সময় অনুযায়ী স্বয়ংক্রিয়ভাবে সাজানো — সবচেয়ে নতুন লেখা সবসময় ব্লগের শীর্ষে থাকবে। ভবিষ্যতের সময় দিলে শিডিউল হয়, ড্রাফট লুকানো থাকে।", lang)}
+            </span>
+          </div>
         <div className="glass rounded-[18px] p-4 space-y-3">
           {blogPosts.length === 0 ? (
             <div className="text-center py-6 text-[13.5px] text-[#7e8391]">
               {t("No blog posts created yet. Click 'Create New' to begin.", "এখনো কোনো ব্লগ পোস্ট তৈরি করা হয়নি। শুরু করতে 'নতুন ব্লগ তৈরি করুন' এ ক্লিক করুন।", lang)}
             </div>
           ) : (
-            blogPosts.map((post, idx) => (
+            sortPosts(blogPosts as any).map((post: any) => {
+              const idx = blogPosts.findIndex((b: any) => b.slug === post.slug)
+              const status = postStatus(post)
+              return (
               <div
-                key={idx}
-                className="flex items-center justify-between p-4 rounded-[12px] bg-white/[0.02] border border-white/[0.05] hover:border-white/[0.1] transition"
+                key={post.slug}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-[12px] bg-white/[0.02] border border-white/[0.05] hover:border-white/[0.1] transition"
               >
-                <div>
-                  <div className="font-[650] text-[14.5px] text-[#e8e9ef]">
+                <div className="min-w-0">
+                  <div className="font-[650] text-[14.5px] text-[#e8e9ef] flex items-center gap-2 flex-wrap">
                     {post.title[lang]}
+                    {status === "scheduled" && (
+                      <span className="text-[10px] px-2 py-[2px] rounded-full bg-[#e7b84b]/12 text-[#e7c879] border border-[#e7b84b]/25 inline-flex items-center gap-1">
+                        <CalendarClock size={10}/> {t("Scheduled","শিডিউলড",lang)}
+                      </span>
+                    )}
+                    {status === "draft" && (
+                      <span className="text-[10px] px-2 py-[2px] rounded-full bg-white/[0.06] text-[#9aa0ad] border border-white/10">
+                        {t("Draft","ড্রাফট",lang)}
+                      </span>
+                    )}
+                    {status === "published" && (
+                      <span className="text-[10px] px-2 py-[2px] rounded-full bg-[#5a8a3a]/15 text-[#8fcf6a] border border-[#5a8a3a]/25 inline-flex items-center gap-1">
+                        <Globe size={10}/> {t("Live","লাইভ",lang)}
+                      </span>
+                    )}
                   </div>
-                  <div className="text-[12px] text-[#7e8391] mt-[3px]">/{post.slug} | {post.date} | {post.read}</div>
+                  <div className="text-[12px] text-[#7e8391] mt-[3px] truncate">/{post.slug} · {formatPostDateTime(post, lang)} · {post.read}</div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     onClick={() => handleStartEdit(idx)}
                     className="px-3 py-[5px] rounded-full glass hover:bg-white/[0.06] text-[12px] font-[550] flex items-center gap-1 cursor-pointer transition text-[#e7c879]"
                   >
                     <Edit2 size={12} /> {t("Edit", "এডিট", lang)}
                   </button>
-                  <button
-                    onClick={() => handleMove(idx, "up")}
-                    disabled={idx === 0}
-                    title={t("Move Up", "উপরে সরান", lang)}
-                    className="w-8 h-8 rounded-full bg-white/[0.03] hover:bg-white/[0.06] disabled:opacity-30 flex items-center justify-center text-[#e8e9ef]"
-                  >
-                    <ArrowUp size={13} />
-                  </button>
-                  <button
-                    onClick={() => handleMove(idx, "down")}
-                    disabled={idx === blogPosts.length - 1}
-                    title={t("Move Down", "নিচে সরান", lang)}
-                    className="w-8 h-8 rounded-full bg-white/[0.03] hover:bg-white/[0.06] disabled:opacity-30 flex items-center justify-center text-[#e8e9ef]"
-                  >
-                    <ArrowDown size={13} />
-                  </button>
+                  {status !== "published" && (
+                    <button
+                      onClick={async () => {
+                        const next = [...blogPosts] as any[]
+                        next[idx] = { ...next[idx], draft: false, publishedAt: new Date().toISOString(), date: new Date().toISOString().slice(0, 10) }
+                        await updateBlogPosts(next)
+                        toast.success(t("Published now", "এখনই প্রকাশিত হলো", lang))
+                      }}
+                      title={t("Publish now", "এখনই প্রকাশ করুন", lang)}
+                      className="px-3 py-[5px] rounded-full bg-[#e7b84b]/12 border border-[#e7b84b]/30 hover:bg-[#e7b84b]/20 text-[12px] font-[550] text-[#e7c879] flex items-center gap-1 cursor-pointer transition"
+                    >
+                      <Globe size={12} /> {t("Publish now", "প্রকাশ করুন", lang)}
+                    </button>
+                  )}
                   <button
                     onClick={() => handleDeleteItem(idx)}
                     className="px-3 py-[5px] rounded-full bg-red-500/10 border border-red-500/20 hover:bg-red-500/20 text-[12px] font-[550] text-red-400 cursor-pointer transition"
@@ -493,8 +567,10 @@ export default function BlogManager({ lang }: { lang: Lang }) {
                   </button>
                 </div>
               </div>
-            ))
+              )
+            })
           )}
+        </div>
         </div>
       )}
     </div>

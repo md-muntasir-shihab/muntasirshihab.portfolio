@@ -1,9 +1,10 @@
 import { BrowserRouter, Routes, Route, useLocation, Link, useParams, Navigate } from "react-router-dom"
-import { useEffect, useState, useMemo, useContext, useRef } from "react"
+import { useEffect, useState, useMemo, useContext, useRef, lazy, Suspense, Fragment } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import { PageShell, PageTransition, MagicCard, ShimmerButton, SectionHeading, StatTicker, ThemeProvider, ThemeCtx, Navbar, Footer, ScrollProgress, BackToTop } from "./components/ui-kit"
-import { profile, experience, skills, projects, blogPosts, testimonials, services, education, achievements, type Lang, ADMIN_SLUG } from "./lib/data"
-import { StoreProvider, useStore, sanitize, adminSecurity } from "./lib/store"
+import { type Lang, ADMIN_SLUG } from "./lib/data"
+import { livePosts, sortPosts, isLive, formatPostDate, monthKey, monthLabel } from "./lib/blog"
+import { StoreProvider, useStore, sanitize, ADMIN_2FA_PASSPHRASE } from "./lib/store"
 import { supabase } from "./lib/supabase"
 import { useAuth, AuthProvider } from "./hooks/useAuth"
 import { verifyTOTP, generateSecret, getOTPAuthURI, encryptSecret, decryptSecret } from "./lib/totp"
@@ -11,29 +12,36 @@ import { verifyTOTP, generateSecret, getOTPAuthURI, encryptSecret, decryptSecret
 import { sendContactNotification, sendVisitorConfirmation, sendCvDownloadNotification } from "./lib/email"
 import { toast, Toaster } from "sonner"
 import { incrementCvDownload, getCvDownloadCount, incrementVisitorCount } from "./lib/upstash"
-import { GitHubLiveStats } from "./components/GitHubLiveStats"
-import ProfileEditor from "./components/admin/ProfileEditor"
-import ExperienceManager from "./components/admin/ExperienceManager"
-import EducationManager from "./components/admin/EducationManager"
-import SkillsManager from "./components/admin/SkillsManager"
-import ProjectsManager from "./components/admin/ProjectsManager"
-import AchievementsManager from "./components/admin/AchievementsManager"
-import SectionsManager from "./components/admin/SectionsManager"
-import PageBackgroundsManager from "./components/admin/PageBackgroundsManager"
-import TestimonialsManager from "./components/admin/TestimonialsManager"
-import ContactHireManager from "./components/admin/ContactHireManager"
-import BlogManager from "./components/admin/BlogManager"
-import CVManager from "./components/admin/CVManager"
-import MediaManager from "./components/admin/MediaManager"
-import AtsCvModal from "./components/AtsCvModal"
-import AnalyticsDashboard from "./components/admin/AnalyticsDashboard"
-import EmailManager from "./components/admin/EmailManager"
+
+// ---- Code splitting -------------------------------------------------------
+// Everything below is only needed on a specific screen. Loading these lazily
+// keeps the first paint bundle small (previously >2 MB of JS on every page).
+const GitHubLiveStats = lazy(() =>
+  import("./components/GitHubLiveStats").then(m => ({ default: m.GitHubLiveStats }))
+)
+const AtsCvModal = lazy(() => import("./components/AtsCvModal"))
+const ProfileEditor = lazy(() => import("./components/admin/ProfileEditor"))
+const ExperienceManager = lazy(() => import("./components/admin/ExperienceManager"))
+const EducationManager = lazy(() => import("./components/admin/EducationManager"))
+const SkillsManager = lazy(() => import("./components/admin/SkillsManager"))
+const ProjectsManager = lazy(() => import("./components/admin/ProjectsManager"))
+const AchievementsManager = lazy(() => import("./components/admin/AchievementsManager"))
+const ServicesManager = lazy(() => import("./components/admin/ServicesManager"))
+const PageBackgroundsManager = lazy(() => import("./components/admin/PageBackgroundsManager"))
+const SectionsManager = lazy(() => import("./components/admin/SectionsManager"))
+const TestimonialsManager = lazy(() => import("./components/admin/TestimonialsManager"))
+const ContactHireManager = lazy(() => import("./components/admin/ContactHireManager"))
+const BlogManager = lazy(() => import("./components/admin/BlogManager"))
+const CVManager = lazy(() => import("./components/admin/CVManager"))
+const MediaManager = lazy(() => import("./components/admin/MediaManager"))
+const AnalyticsDashboard = lazy(() => import("./components/admin/AnalyticsDashboard"))
+const EmailManager = lazy(() => import("./components/admin/EmailManager"))
 import { trackVisitor, sendDuration, trackCvDownload, getGeo } from "./lib/analytics"
 import confetti from "canvas-confetti"
 import {
   ArrowUpRight, Code2, Star, Calendar, Send, MapPin, Clock,
   ShieldCheck, Lock, UserCheck, Phone, Mail, MessageCircle, Menu, Bell, ChevronRight, ChevronDown, AlertTriangle,
-  X, ChevronLeft, Globe, GraduationCap, Award
+  X, ChevronLeft, Globe, GraduationCap, Award, Download, FileText, Eye
 } from "lucide-react"
 
 // Social brand icons (inline SVG - brand-colored)
@@ -78,11 +86,30 @@ export default function App(){
   const [lang, setLang] = useState<Lang>(()=> (localStorage.getItem("rm_lang") as Lang) || "en")
   useEffect(()=>{ localStorage.setItem("rm_lang", lang); document.documentElement.lang = lang }, [lang])
   useEffect(()=>{
-    incrementVisitorCount().catch(err => console.error("Failed to increment visitor count:", err))
-    trackVisitor()
+    // Analytics must never compete with the first paint. Wait until the
+    // browser is idle (or 2.5s, whichever comes first) before firing the
+    // visitor counter + geo lookup.
+    let cancelled = false
+    const start = () => {
+      if (cancelled) return
+      incrementVisitorCount().catch(err => console.warn("[Analytics] visitor count failed:", err))
+      trackVisitor()
+    }
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void }
+    let idleId: number | undefined
+    let timeoutId: ReturnType<typeof setTimeout> | undefined
+    if (typeof w.requestIdleCallback === "function") {
+      idleId = w.requestIdleCallback(start, { timeout: 2500 })
+    } else {
+      timeoutId = setTimeout(start, 2500)
+    }
+
     window.addEventListener("beforeunload", sendDuration)
     window.addEventListener("pagehide", sendDuration)
     return () => {
+      cancelled = true
+      if (idleId !== undefined && typeof w.cancelIdleCallback === "function") w.cancelIdleCallback(idleId)
+      if (timeoutId !== undefined) clearTimeout(timeoutId)
       window.removeEventListener("beforeunload", sendDuration)
       window.removeEventListener("pagehide", sendDuration)
     }
@@ -118,13 +145,10 @@ function MainContent({ lang, setLang }:{ lang:Lang, setLang:(l:Lang)=>void }){
     }
   }, [storeLoading, profile?.favicon])
 
-  if (storeLoading) {
-    return (
-      <div className="min-h-screen bg-[#07070b] flex items-center justify-center">
-        <div className="w-10 h-10 border-4 border-yellow-500/20 border-t-[#e7b84b] rounded-full animate-spin"/>
-      </div>
-    )
-  }
+  // PERF: the public site renders instantly with the bundled defaults and
+  // hydrates from Supabase in the background. Only the admin panel (which
+  // edits that data) waits for the fetch, so it never edits stale values.
+
   return (
     <BrowserRouter>
       <Routes>
@@ -135,11 +159,22 @@ function MainContent({ lang, setLang }:{ lang:Lang, setLang:(l:Lang)=>void }){
   )
 }
 
+function PanelFallback({ label = "Loading…" }: { label?: string }) {
+  return (
+    <div className="min-h-[220px] flex items-center justify-center">
+      <div className="flex flex-col items-center gap-3 text-[var(--muted)]">
+        <span className="w-7 h-7 border-2 border-[var(--line)] border-t-[#e7b84b] rounded-full animate-spin" />
+        <span className="text-[12px] font-mono">{label}</span>
+      </div>
+    </div>
+  )
+}
+
 function ImageCarousel({ images }: { images: string[] }) {
   const [active, setActive] = useState(0)
   if (images.length === 0) {
     return (
-      <div className="w-full aspect-[16/10] rounded-xl border border-dashed border-white/20 bg-black/20 flex flex-col items-center justify-center text-[#7e8391]">
+      <div className="w-full aspect-[16/10] rounded-xl border border-dashed border-[var(--line-strong)] bg-[var(--surface-2)] flex flex-col items-center justify-center text-[var(--muted)]">
         <span className="text-[11px] font-mono">NO IMAGE AVAILABLE</span>
       </div>
     )
@@ -147,7 +182,7 @@ function ImageCarousel({ images }: { images: string[] }) {
 
   return (
     <div className="flex flex-col gap-3 w-full">
-      <div className="relative aspect-[16/10] w-full rounded-xl overflow-hidden border border-white/10 bg-black/40 group">
+      <div className="relative aspect-[16/10] w-full rounded-xl overflow-hidden border border-[var(--line)] bg-[var(--surface-2)] group">
         <img
           src={images[active]}
           alt={`Slide ${active}`}
@@ -158,7 +193,7 @@ function ImageCarousel({ images }: { images: string[] }) {
           <>
             <button
               onClick={() => setActive((active - 1 + images.length) % images.length)}
-              className="absolute left-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center backdrop-blur-sm border border-white/10 transition opacity-0 group-hover:opacity-100 cursor-pointer z-10"
+              className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 w-10 h-10 sm:w-8 sm:h-8 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center backdrop-blur-sm border border-[var(--line)] transition opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer z-10"
               title="Previous Image"
               aria-label="Previous Image"
             >
@@ -166,19 +201,19 @@ function ImageCarousel({ images }: { images: string[] }) {
             </button>
             <button
               onClick={() => setActive((active + 1) % images.length)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center backdrop-blur-sm border border-white/10 transition opacity-0 group-hover:opacity-100 cursor-pointer z-10"
+              className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 w-10 h-10 sm:w-8 sm:h-8 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center backdrop-blur-sm border border-[var(--line)] transition opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer z-10"
               title="Next Image"
               aria-label="Next Image"
             >
               <ChevronRight size={18} />
             </button>
-            <div className="absolute bottom-3 inset-x-0 flex justify-center gap-1.5 z-10">
+            <div className="absolute bottom-2.5 inset-x-0 flex items-center justify-center gap-2 z-10 py-2">
               {images.map((_, idx) => (
                 <button
                   key={idx}
                   onClick={() => setActive(idx)}
-                  className={`w-1.5 h-1.5 rounded-full transition-all cursor-pointer ${
-                    active === idx ? "bg-[#e7b84b] w-3" : "bg-white/40 hover:bg-white/60"
+                  className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                    active === idx ? "bg-[var(--ink)] w-5" : "w-3.5 bg-white/45 hover:bg-white/70"
                   }`}
                   title={`Go to image ${idx + 1}`}
                   aria-label={`Go to image ${idx + 1}`}
@@ -196,10 +231,10 @@ function ImageCarousel({ images }: { images: string[] }) {
               key={idx}
               onClick={() => setActive(idx)}
               className={`relative w-16 sm:w-20 aspect-[16/10] rounded-lg overflow-hidden border transition shrink-0 cursor-pointer ${
-                active === idx ? "border-[#e7b84b] scale-[1.03] shadow-md shadow-[#e7b84b]/10" : "border-white/10 opacity-60 hover:opacity-100"
+                active === idx ? "border-[var(--accent)] scale-[1.03] shadow-md shadow-none" : "border-[var(--line)] opacity-60 hover:opacity-100"
               }`}
             >
-              <img src={img} alt={`Thumbnail ${idx}`} className="w-full h-full object-cover" />
+              <img src={img} alt={`Thumbnail ${idx}`} loading="lazy" decoding="async" className="w-full h-full object-cover" />
             </button>
           ))}
         </div>
@@ -215,11 +250,13 @@ function ProjectModal({ project, onClose, lang }: { project: any; onClose: () =>
 
   useEffect(() => {
     document.body.style.overflow = "hidden"
-    return () => { document.body.style.overflow = "" }
-  }, [])
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose() }
+    window.addEventListener("keydown", onKey)
+    return () => { document.body.style.overflow = ""; window.removeEventListener("keydown", onKey) }
+  }, [onClose])
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 md:p-10">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-2.5 sm:p-6 md:p-10">
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -233,14 +270,14 @@ function ProjectModal({ project, onClose, lang }: { project: any; onClose: () =>
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 20 }}
         transition={{ type: "spring", duration: 0.5 }}
-        className={`relative w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-[24px] p-5 sm:p-7 md:p-9 shadow-2xl z-10 ${
-          lt ? "bg-[#fbf9f3] border border-[#dbc897] text-[#3a3730]" : "bg-[#0d0e15] border border-white/[0.08] text-[#e8e9ef]"
+        className={`overlay-scroll relative w-full max-w-4xl max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto rounded-[18px] sm:rounded-[24px] p-4 sm:p-7 md:p-9 shadow-2xl z-10 ${
+          lt ? "bg-[var(--surface)] border border-[var(--line)] text-[var(--ink-2)]" : "bg-[var(--surface)] border border-[var(--line)] text-[var(--ink)]"
         }`}
       >
         <button
           onClick={onClose}
           className={`absolute top-4 right-4 w-9 h-9 rounded-full flex items-center justify-center border transition cursor-pointer z-20 ${
-            lt ? "border-[#dbc897] hover:bg-[#dbc897]/20 text-[#8a8278]" : "border-white/10 hover:bg-white/10 text-[#aeb3c2]"
+            lt ? "border-[var(--line)] hover:opacity-85/20 text-[var(--muted)]" : "border-[var(--line)] hover:bg-[var(--surface-2)] text-[var(--muted)]"
           }`}
           title={t("Close", "বন্ধ করুন", lang)}
         >
@@ -256,11 +293,11 @@ function ProjectModal({ project, onClose, lang }: { project: any; onClose: () =>
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <span className={`text-[12px] font-mono px-2.5 py-[5px] rounded-full ${
-                  lt ? "bg-[#f0e6cf] text-[#8a6b2b] border border-[#dbc897]" : "bg-white/[0.045] border border-white/[0.07] text-[#e7b84b]"
+                  lt ? "bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]" : "bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]"
                 }`}>
                   {project.year}
                 </span>
-                <span className={`text-[12px] font-mono ${lt ? "text-[#8a8278]" : "text-[#7e8391]"}`}>
+                <span className={`text-[12px] font-mono ${lt ? "text-[var(--muted)]" : "text-[var(--muted)]"}`}>
                   {project.featured ? t("Featured Project", "ফিচারড প্রজেক্ট", lang) : ""}
                 </span>
               </div>
@@ -269,24 +306,24 @@ function ProjectModal({ project, onClose, lang }: { project: any; onClose: () =>
                 {project.title[lang]}
               </h2>
 
-              <p className={`text-[14.5px] leading-relaxed font-[550] ${lt ? "text-[#5a5449]" : "text-[#d2d5df]"}`}>
+              <p className={`text-[14.5px] leading-relaxed font-[550] ${lt ? "text-[var(--muted)]" : "text-[var(--muted)]"}`}>
                 {project.blurb[lang]}
               </p>
 
               {project.desc && (
                 <div className={`text-[14px] leading-relaxed pt-2 border-t whitespace-pre-wrap ${
-                  lt ? "border-[#dbc897]/30 text-[#6a6356]" : "border-white/[0.06] text-[#a6acbb]"
+                  lt ? "border-[var(--line)]/30 text-[var(--muted)]" : "border-[var(--line)] text-[var(--muted)]"
                 }`}>
                   {project.desc[lang]}
                 </div>
               )}
 
               <div className="flex flex-wrap gap-1.5 pt-2">
-                {project.tags.map((tg: string) => (
+                {(project.tags || []).map((tg: string) => (
                   <span
                     key={tg}
                     className={`text-[11px] px-2.5 py-[4px] rounded-full font-mono ${
-                      lt ? "bg-[#f0e6cf] text-[#8a6b2b] border border-[#dbc897]" : "bg-white/[0.045] border border-white/[0.08] text-[#c8b27a]"
+                      lt ? "bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]" : "bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]"
                     }`}
                   >
                     {tg}
@@ -295,13 +332,13 @@ function ProjectModal({ project, onClose, lang }: { project: any; onClose: () =>
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-3 pt-4 border-t border-white/[0.06] sm:flex-nowrap">
+            <div className="flex flex-wrap gap-3 pt-4 border-t border-[var(--line)] sm:flex-nowrap">
               {project.link && (
                 <a
                   href={project.link}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 min-w-[120px] px-4 h-10 rounded-xl bg-[#e7b84b] hover:bg-[#dbc897] text-black font-[650] text-[13.5px] flex items-center justify-center gap-1.5 transition shadow-lg shadow-[#e7b84b]/10 cursor-pointer"
+                  className="flex-1 min-w-[120px] px-4 h-10 rounded-xl bg-[var(--ink)] hover:opacity-85 text-black font-[650] text-[13.5px] flex items-center justify-center gap-1.5 transition shadow-lg shadow-none cursor-pointer"
                 >
                   <Globe size={15} />
                   {t("Live Demo", "লাইভ ডেমো", lang)}
@@ -313,7 +350,7 @@ function ProjectModal({ project, onClose, lang }: { project: any; onClose: () =>
                   target="_blank"
                   rel="noopener noreferrer"
                   className={`flex-1 min-w-[120px] px-4 h-10 rounded-xl border font-[650] text-[13.5px] flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                    lt ? "border-[#dbc897] hover:bg-[#f0e6cf] text-[#8a6b2b]" : "border-white/[0.12] hover:bg-white/[0.05] text-[#e8e9ef]"
+                    lt ? "border-[var(--line)] hover:bg-[var(--surface-2)] text-[var(--accent)]" : "border-[var(--line-strong)] hover:bg-[var(--surface-2)] text-[var(--ink)]"
                   }`}
                 >
                   <SocialIcon name="GitHub" size={15} />
@@ -335,11 +372,13 @@ function BlogModal({ post, onClose, lang }: { post: any; onClose: () => void; la
 
   useEffect(() => {
     document.body.style.overflow = "hidden"
-    return () => { document.body.style.overflow = "" }
-  }, [])
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose() }
+    window.addEventListener("keydown", onKey)
+    return () => { document.body.style.overflow = ""; window.removeEventListener("keydown", onKey) }
+  }, [onClose])
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 md:p-10">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-2.5 sm:p-6 md:p-10">
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -353,14 +392,14 @@ function BlogModal({ post, onClose, lang }: { post: any; onClose: () => void; la
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 20 }}
         transition={{ type: "spring", duration: 0.5 }}
-        className={`relative w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-[24px] p-5 sm:p-7 md:p-9 shadow-2xl z-10 ${
-          lt ? "bg-[#fbf9f3] border border-[#dbc897] text-[#3a3730]" : "bg-[#0d0e15] border border-white/[0.08] text-[#e8e9ef]"
+        className={`overlay-scroll relative w-full max-w-4xl max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto rounded-[18px] sm:rounded-[24px] p-4 sm:p-7 md:p-9 shadow-2xl z-10 ${
+          lt ? "bg-[var(--surface)] border border-[var(--line)] text-[var(--ink-2)]" : "bg-[var(--surface)] border border-[var(--line)] text-[var(--ink)]"
         }`}
       >
         <button
           onClick={onClose}
           className={`absolute top-4 right-4 w-9 h-9 rounded-full flex items-center justify-center border transition cursor-pointer z-20 ${
-            lt ? "border-[#dbc897] hover:bg-[#dbc897]/20 text-[#8a8278]" : "border-white/10 hover:bg-white/10 text-[#aeb3c2]"
+            lt ? "border-[var(--line)] hover:opacity-85/20 text-[var(--muted)]" : "border-[var(--line)] hover:bg-[var(--surface-2)] text-[var(--muted)]"
           }`}
           title={t("Close", "বন্ধ করুন", lang)}
         >
@@ -376,11 +415,11 @@ function BlogModal({ post, onClose, lang }: { post: any; onClose: () => void; la
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <span className={`text-[12px] font-mono px-2.5 py-[5px] rounded-full ${
-                  lt ? "bg-[#f0e6cf] text-[#8a6b2b] border border-[#dbc897]" : "bg-white/[0.045] border border-white/[0.07] text-[#e7b84b]"
+                  lt ? "bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]" : "bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]"
                 }`}>
                   {post.date}
                 </span>
-                <span className={`text-[12px] font-mono ${lt ? "text-[#8a8278]" : "text-[#7e8391]"}`}>
+                <span className={`text-[12px] font-mono ${lt ? "text-[var(--muted)]" : "text-[var(--muted)]"}`}>
                   {post.read}
                 </span>
               </div>
@@ -389,24 +428,24 @@ function BlogModal({ post, onClose, lang }: { post: any; onClose: () => void; la
                 {post.title[lang]}
               </h2>
 
-              <p className={`text-[14.5px] leading-relaxed font-[550] ${lt ? "text-[#5a5449]" : "text-[#d2d5df]"}`}>
+              <p className={`text-[14.5px] leading-relaxed font-[550] ${lt ? "text-[var(--muted)]" : "text-[var(--muted)]"}`}>
                 {post.excerpt[lang]}
               </p>
 
               {post.content && (
                 <div className={`text-[14px] leading-relaxed pt-2 border-t whitespace-pre-wrap max-h-[300px] overflow-y-auto pr-2 ${
-                  lt ? "border-[#dbc897]/30 text-[#6a6356]" : "border-white/[0.06] text-[#a6acbb]"
+                  lt ? "border-[var(--line)]/30 text-[var(--muted)]" : "border-[var(--line)] text-[var(--muted)]"
                 }`}>
                   {post.content[lang]}
                 </div>
               )}
 
               <div className="flex flex-wrap gap-1.5 pt-2">
-                {post.tags.map((tg: string) => (
+                {(post.tags || []).map((tg: string) => (
                   <span
                     key={tg}
                     className={`text-[11px] px-2.5 py-[4px] rounded-full font-mono ${
-                      lt ? "bg-[#f0e6cf] text-[#8a6b2b] border border-[#dbc897]" : "bg-white/[0.045] border border-white/[0.08] text-[#c8b27a]"
+                      lt ? "bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]" : "bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]"
                     }`}
                   >
                     {tg}
@@ -415,11 +454,11 @@ function BlogModal({ post, onClose, lang }: { post: any; onClose: () => void; la
               </div>
             </div>
             
-            <div className="pt-4 border-t border-white/[0.06] text-right">
+            <div className="pt-4 border-t border-[var(--line)] text-right">
               <Link
                 to={`/blog/${post.slug}`}
                 onClick={onClose}
-                className="inline-flex px-5 h-10 rounded-xl bg-[#e7b84b] hover:bg-[#dbc897] text-black font-[650] text-[13.5px] items-center justify-center gap-1.5 transition shadow-lg shadow-[#e7b84b]/10 cursor-pointer"
+                className="inline-flex px-5 h-10 rounded-xl bg-[var(--ink)] hover:opacity-85 text-black font-[650] text-[13.5px] items-center justify-center gap-1.5 transition shadow-lg shadow-none cursor-pointer"
               >
                 {t("Read Full Post", "পুরো পোস্ট পড়ুন", lang)}
                 <ArrowUpRight size={15} />
@@ -436,6 +475,13 @@ function PublicApp({ lang, setLang }:{ lang:Lang, setLang:(l:Lang)=>void }){
   const location = useLocation()
   const [selectedProject, setSelectedProject] = useState<any | null>(null)
   const [selectedBlog, setSelectedBlog] = useState<any | null>(null)
+  const { visibility } = useStore()
+
+  // A section switched off in Admin → Site → Page Sections disappears from the
+  // navbar (see Navbar) *and* from its own URL, so the toggle really means
+  // "hidden", not just "hidden from the homepage".
+  const gate = (key: keyof typeof visibility, node: React.ReactNode) =>
+    visibility[key] === false ? <Navigate to="/" replace /> : node
 
   return (
     <div className="relative min-h-screen">
@@ -445,17 +491,17 @@ function PublicApp({ lang, setLang }:{ lang:Lang, setLang:(l:Lang)=>void }){
         <Routes location={location} key={location.pathname}>
           <Route path="/" element={<HomePage lang={lang} setLang={setLang} onSelectProject={setSelectedProject} />} />
           <Route path="/about" element={<AboutPage lang={lang} setLang={setLang} />} />
-          <Route path="/experience" element={<ExperiencePage lang={lang} setLang={setLang} />} />
-          <Route path="/skills" element={<SkillsPage lang={lang} setLang={setLang} />} />
-          <Route path="/projects" element={<ProjectsPage lang={lang} setLang={setLang} onSelectProject={setSelectedProject} />} />
-          <Route path="/blog" element={<BlogPage lang={lang} setLang={setLang} onSelectBlog={setSelectedBlog} />} />
-          <Route path="/blog/:slug" element={<BlogDetail lang={lang} setLang={setLang} />} />
-          <Route path="/testimonials" element={<TestimonialsPage lang={lang} setLang={setLang} />} />
-          <Route path="/recommendations" element={<RecommendationsPage lang={lang} setLang={setLang} />} />
+          <Route path="/experience" element={gate("experience", <ExperiencePage lang={lang} setLang={setLang} />)} />
+          <Route path="/skills" element={gate("skills", <SkillsPage lang={lang} setLang={setLang} />)} />
+          <Route path="/projects" element={gate("projects", <ProjectsPage lang={lang} setLang={setLang} onSelectProject={setSelectedProject} />)} />
+          <Route path="/blog" element={gate("blog", <BlogPage lang={lang} setLang={setLang} onSelectBlog={setSelectedBlog} />)} />
+          <Route path="/blog/:slug" element={gate("blog", <BlogDetail lang={lang} setLang={setLang} />)} />
+          <Route path="/testimonials" element={gate("testimonials", <TestimonialsPage lang={lang} setLang={setLang} />)} />
+          <Route path="/recommendations" element={gate("recommendations", <RecommendationsPage lang={lang} setLang={setLang} />)} />
           <Route path="/hire-me" element={<Navigate to="/contact" replace />} />
           <Route path="/contact" element={<ContactPage lang={lang} setLang={setLang} />} />
           <Route path="/cv" element={<CvPage lang={lang} setLang={setLang} />} />
-          <Route path="/cv/ats" element={<AtsCvModal standalone={true} initialLang={lang} />} />
+          <Route path="/cv/ats" element={<Suspense fallback={<PanelFallback label="Loading CV…" />}><AtsCvModal standalone={true} initialLang={lang} /></Suspense>} />
           <Route path="*" element={<NotFoundPage lang={lang} setLang={setLang} />} />
         </Routes>
       </PageTransition>
@@ -476,6 +522,16 @@ function PublicApp({ lang, setLang }:{ lang:Lang, setLang:(l:Lang)=>void }){
   )
 }
 
+/** Re-renders on an interval so a scheduled post appears by itself. */
+function useNow(intervalMs = 60000) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), intervalMs)
+    return () => clearInterval(id)
+  }, [intervalMs])
+  return now
+}
+
 // ================== HOME ==================
 function HomePage({ lang, setLang, onSelectProject }:{lang:Lang,setLang:(l:Lang)=>void,onSelectProject:(p:any)=>void}){
   const {theme}=useContext(ThemeCtx); const lt=theme==="light"
@@ -483,78 +539,79 @@ function HomePage({ lang, setLang, onSelectProject }:{lang:Lang,setLang:(l:Lang)
   return (
     <PageShell bg={bgMap["/"]} lang={lang} setLang={setLang}>
       <div className="overflow-x-hidden w-full">
-        <section className="max-w-6xl mx-auto px-5 md:px-8 pt-10 md:pt-16">
-          <div className="grid lg:grid-cols-[1.18fr_.82fr] gap-12 items-center">
+        <section className="max-w-5xl mx-auto px-4 sm:px-5 md:px-8 pt-12 md:pt-16">
+          <div className="grid lg:grid-cols-[1.3fr_.7fr] gap-10 lg:gap-14 items-start">
             <div>
-              <div className={`inline-flex items-center gap-2 px-3 py-[7px] rounded-full text-[11.7px] mb-5 ${lt?"bg-[#f0e6cf] text-[#8a6b2b] border border-[#dbc897]":"glass text-[#e9d29a]"}`}>
-                <span className="w-[7px] h-[7px] rounded-full bg-[#5bd07a] shadow-[0_0_12px_rgba(91,208,122,.7)]" />
-                {t(hireMe.status.en, hireMe.status.bn, lang)}
+              <div className="inline-flex items-center gap-2 text-[10.5px] font-mono uppercase tracking-[0.16em] text-[var(--muted)]">
+                <span className={`w-1.5 h-1.5 rounded-full ${hireMe.available === false ? "bg-[#b9a06a]" : "bg-[#3f9d5a]"}` } />
+                {hireMe.available === false
+                  ? t("Not taking new work right now", "এই মুহূর্তে নতুন কাজ নিচ্ছি না", lang)
+                  : t(hireMe.status.en, hireMe.status.bn, lang)}
               </div>
-              <h1 className="text-[38px] md:text-[58px] font-[780] tracking-[-0.02em] leading-[0.96]">
-                <span className="gold-text">{profile.firstName}</span><br/>
-                {profile.lastName}
+
+              <h1 className="mt-6 h-display text-[40px] sm:text-[52px] md:text-[60px] text-[var(--ink)]">
+                {profile.firstName} {profile.lastName}
               </h1>
-              <div className="mt-4 text-[17px] md:text-[20px] font-[500]">
+
+              <div className="mt-4 text-[15.5px] md:text-[17px] text-[var(--muted)]">
                 <Typewriter lines={profile.roleLines[lang]} />
               </div>
-              <p className={`max-w-[600px] text-[15.5px] leading-relaxed mt-5 ${lt?"text-[#5a5449]":"text-[#aeb3c2]"}`}>
+
+              <p className="mt-6 max-w-[540px] text-[14.5px] md:text-[15px] leading-[1.8] text-[var(--muted)]">
                 {profile.bioShort[lang]}
               </p>
-              <div className={`mt-6 inline-flex items-center gap-3 px-[14px] py-[11px] rounded-[14px] ${lt?"bg-[#f0e6cf] border border-[#dbc897]":"glass"}`}>
-                <div className="w-2 h-2 rounded-full bg-[#e7b84b] animate-pulse" />
-                <div className="text-[13px]">
-                  <span className={lt?"text-[#8a8278]":"text-[#9aa0ad]"}>{t("Currently studying:","বর্তমানে অধ্যয়নরত:",lang)} </span>
-                  <span className={lt?"text-[#8a6b2b]":"text-[#f0cf83]"}>{profile.currentlyWorkingOn[lang]}</span>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-3 mt-7">
-                <Link to="/cv"><ShimmerButton>{t("Download CV","CV ডাউনলোড",lang)}</ShimmerButton></Link>
-                <Link to="/projects" className={`px-5 h-10 rounded-full flex items-center gap-2 text-[13.8px] ${lt?"bg-white border border-[#e5e0d4] text-[#5a5449] hover:border-[#dbc897]":"glass hover:border-yellow-500/25"}`}>
-                  {t("View Work","কাজ দেখুন",lang)} <ArrowUpRight size={16}/>
+
+              <div className="mt-8 flex flex-wrap items-center gap-2.5">
+                <Link to="/cv"><ShimmerButton><Download size={15}/> {t("Download CV","CV ডাউনলোড",lang)}</ShimmerButton></Link>
+                <Link to="/projects" className="inline-flex items-center gap-2 h-10 px-4 rounded-[6px] border border-[var(--line-strong)] text-[13.5px] text-[var(--ink)] hover:border-[var(--ink)] transition-colors">
+                  {t("View work","কাজ দেখুন",lang)} <ArrowUpRight size={15}/>
                 </Link>
-                <Link to="/contact" className={`px-5 h-10 rounded-full flex items-center gap-2 text-[13.8px] ${lt?"border border-[#dbc897] text-[#8a6b2b] hover:bg-[#f9f2e2]":"border border-yellow-500/28 text-[#f2cf84] hover:bg-yellow-500/7"}`}>
-                  {t("Hire Me","নিয়োগ করুন",lang)}
+                <Link to="/contact" className="inline-flex items-center gap-1.5 h-10 px-2 text-[13.5px] text-[var(--muted)] hover:text-[var(--ink)] transition-colors">
+                  {t("Hire me","নিয়োগ করুন",lang)}
                 </Link>
               </div>
-              <div className={`flex flex-wrap gap-5 mt-8 text-[12.8px] ${lt?"text-[#8a8278]":"text-[#8f94a3]"}`}>
-                <span className="flex items-center gap-2"><MapPin size={14}/> {profile.location[lang]}</span>
-                <span className="flex items-center gap-2"><Clock size={14}/> GMT+6</span>
-                <span className="flex items-center gap-2"><Code2 size={14}/> {t("Graphics & Web","গ্রাফিক্স ও ওয়েব",lang)}</span>
+
+              <div className="mt-10 flex flex-wrap gap-x-6 gap-y-2 text-[12.5px] text-[var(--muted)]">
+                <span className="flex items-center gap-1.5"><MapPin size={13}/> {profile.location[lang]}</span>
+                <span className="flex items-center gap-1.5"><Clock size={13}/> GMT+6</span>
+                <span className="flex items-center gap-1.5"><Code2 size={13}/> {t("Graphics & Web","গ্রাফিক্স ও ওয়েব",lang)}</span>
               </div>
             </div>
-            <div className="relative">
-              <div className={`relative rounded-[28px] p-[18px] ${lt?"bg-white/70 border border-[#e5e0d4] shadow-lg":"glass gold-glow"}`}>
-                <div className="aspect-[4/4.6] rounded-[18px] overflow-hidden bg-[#0f1019] relative">
-                  <TorusHero />
-                  <div className="absolute bottom-0 inset-x-0 p-5 bg-gradient-to-t from-black/75 to-transparent">
-                    <div className="text-[12px] text-[#e7d7a6] font-mono">design • branding • statistics</div>
-                    <div className="text-[18px] font-[650] mt-1 text-white">{t("Creative Design & Data Systems","ক্রিয়েটিভ ডিজাইন ও ডাটা সিস্টেম",lang)}</div>
+
+            <div>
+              <div className="aspect-[4/5] rounded-[12px] border border-[var(--line)] bg-[var(--surface-2)] overflow-hidden">
+                {profile.avatar ? (
+                  <img src={profile.avatar} alt={profile.name.en} decoding="async" fetchPriority="high" className="w-full h-full object-cover" />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center">
+                    <span className="text-[64px] font-semibold tracking-tight text-[var(--line-strong)]">MS</span>
                   </div>
-                </div>
-                <FloatingPill style={{top:-14, right:22}} label={t("Graphic Design","গ্রাফিক ডিজাইন",lang)}/>
-                <FloatingPill style={{top:48, left:-18}} label={t("Statistics","পরিসংখ্যান",lang)}/>
-                <FloatingPill style={{bottom:66, right:-16}} label={t("Branding","ব্র্যান্ডিং",lang)}/>
+                )}
+              </div>
+              <div className="mt-4 text-[12.5px] leading-relaxed text-[var(--muted)]">
+                {t("Currently studying: ","বর্তমানে অধ্যয়নরত: ",lang)}
+                <span className="text-[var(--ink)]">{profile.currentlyWorkingOn[lang]}</span>
               </div>
             </div>
           </div>
         </section>
-        <section className="max-w-6xl mx-auto px-5 md:px-8 mt-14">
+        <section className="max-w-6xl mx-auto px-4 sm:px-5 md:px-8 mt-14">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
             {profile.stats.map((s,i)=> <StatTicker key={i} value={s.value} label={s.label[lang]} />)}
           </div>
         </section>
         <SectionWrapper enabled={visibility.projects} data={projects.filter(p=>p.featured)}>
-          <section className="max-w-6xl mx-auto px-5 md:px-8 mt-16">
-            <SectionHeading kicker={t("Selected work","নির্বাচিত কাজ",lang)} title={t("Featured Projects","ফিচারড প্রজেক্ট",lang)} right={<Link to="/projects" className={`text-[13px] flex items-center gap-1 ${lt?"text-[#a0782e]":"text-[#d5b56a]"}`}>{t("View all","সবগুলো দেখুন",lang)} <ArrowUpRight size={15}/></Link>} />
+          <section className="max-w-6xl mx-auto px-4 sm:px-5 md:px-8 mt-16">
+            <SectionHeading kicker={t("Selected work","নির্বাচিত কাজ",lang)} title={t("Featured Projects","ফিচারড প্রজেক্ট",lang)} right={<Link to="/projects" className={`text-[13px] flex items-center gap-1 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("View all","সবগুলো দেখুন",lang)} <ArrowUpRight size={15}/></Link>} />
             <div className="grid md:grid-cols-3 gap-5">
               {projects.filter(p=>p.featured).map(pr=>(
                 <div key={pr.id} className="cursor-pointer" onClick={() => onSelectProject(pr)}>
                   <MagicCard>
-                    <div className={`text-[11px] font-mono ${lt?"text-[#a0782e]":"text-[#d1b16a]"}`}>{pr.year}</div>
-                    <div className={`text-[18px] font-[660] mt-2 tracking-[-0.012em] ${lt?"text-[#1a1a1f]":""}`}>{pr.title[lang]}</div>
-                    <div className={`text-[13.6px] mt-2 leading-relaxed ${lt?"text-[#7a7366]":"text-[#a6acbb]"}`}>{pr.blurb[lang]}</div>
+                    <div className={`text-[11px] font-mono ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{pr.year}</div>
+                    <div className={`text-[18px] font-[660] mt-2 tracking-[-0.012em] ${lt?"text-[var(--ink)]":""}`}>{pr.title[lang]}</div>
+                    <div className={`text-[13.6px] mt-2 leading-relaxed ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{pr.blurb[lang]}</div>
                     <div className="flex flex-wrap gap-[8px] mt-4 text-[11px]">
-                      {pr.tags.map(tg=><span key={tg} className={`px-[10px] py-[5px] rounded-full ${lt?"bg-[#f0e6cf] text-[#8a6b2b] border border-[#dbc897]":"bg-white/[0.045] border border-white/[0.07] text-[#c8b27a]"}`}>{tg}</span>)}
+                      {pr.tags.map(tg=><span key={tg} className={`px-[10px] py-[5px] rounded-full ${lt?"bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]":"bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]"}`}>{tg}</span>)}
                     </div>
                   </MagicCard>
                 </div>
@@ -562,25 +619,25 @@ function HomePage({ lang, setLang, onSelectProject }:{lang:Lang,setLang:(l:Lang)
             </div>
           </section>
         </SectionWrapper>
-        <section className={`mt-16 overflow-hidden border-y py-6 ${lt?"border-[#e5e0d4] bg-[#faf7f0]":"border-white/[0.065] bg-[#0a0a12]/60"}`}>
+        <section className={`mt-16 overflow-hidden border-y py-6 ${lt?"border-[var(--line)] bg-[var(--surface-2)]":"border-white/[0.065] bg-[var(--surface)]"}`}>
           <div className="marquee-track flex gap-10 whitespace-nowrap will-change-transform" style={{width:"200%"}}>
-            {[...tools,...tools].map((tl,i)=>(<span key={i} className={`text-[13.6px] font-mono ${lt?"text-[#8a8278]":"text-[#b7bcca]"}`}>&#9670; {tl}</span>))}
+            {[...tools,...tools].map((tl,i)=>(<span key={i} className={`text-[13.6px] font-mono ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>&#9670; {tl}</span>))}
           </div>
         </section>
         <SectionWrapper enabled={visibility.testimonials} data={testimonials}>
-          <section className="max-w-6xl mx-auto px-5 md:px-8 mt-16">
+          <section className="max-w-6xl mx-auto px-4 sm:px-5 md:px-8 mt-16">
             <SectionHeading kicker={t("Feedback","প্রতিক্রিয়া",lang)} title={t("What people say","মানুষ যা বলে",lang)} />
             <div className="grid md:grid-cols-2 gap-5">
               {testimonials.map((tm,idx)=>(
                 <MagicCard key={idx}>
-                  <div className="flex items-center gap-1 text-[#f0c96b] mb-3">{Array.from({length:5}).map((_,i)=><Star key={i} size={14} fill="#f0c96b"/>)}</div>
-                  <div className={`text-[15.3px] leading-relaxed ${lt?"text-[#3a3730]":"text-[#d2d5df]"}`}>"{tm.text[lang]}"</div>
-                  <div className={`mt-4 text-[13px] ${lt?"text-[#7a7366]":"text-[#a6adbd]"}`}>— {tm.name}, <span className={lt?"text-[#a0782e]":"text-[#d6bf84]"}>{tm.role[lang]}</span></div>
+                  <div className="flex items-center gap-1 text-[var(--accent)] mb-3">{Array.from({length:5}).map((_,i)=><Star key={i} size={13} className="text-[var(--accent)]" fill="currentColor"/>)}</div>
+                  <div className={`text-[15.3px] leading-relaxed ${lt?"text-[var(--ink-2)]":"text-[var(--muted)]"}`}>"{tm.text[lang]}"</div>
+                  <div className={`mt-4 text-[13px] ${lt?"text-[var(--muted)]":"text-[#a6adbd]"}`}>— {tm.name}, <span className={lt?"text-[var(--accent)]":"text-[var(--accent)]"}>{tm.role[lang]}</span></div>
                 </MagicCard>
               ))}
             </div>
             <div className="text-center mt-7">
-              <Link to="/testimonials" className={`inline-flex items-center gap-2 text-[13.5px] ${lt?"text-[#a0782e]":"text-[#e2c37a]"}`}>{t("See all testimonials","সকল প্রশংসাপত্র দেখুন",lang)} <ArrowUpRight size={15}/></Link>
+              <Link to="/testimonials" className={`inline-flex items-center gap-2 text-[13.5px] ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("See all testimonials","সকল প্রশংসাপত্র দেখুন",lang)} <ArrowUpRight size={15}/></Link>
             </div>
           </section>
         </SectionWrapper>
@@ -601,113 +658,59 @@ function Typewriter({ lines }:{lines:string[]}){
     }, del ? 24 : 42)
     return ()=>clearTimeout(timeout)
   }, [sub,del,idx,lines])
-  return <span className="font-mono">{lines[idx % lines.length].slice(0,sub)}<span className="text-[#e7b84b] animate-pulse">|</span></span>
+  return <span className="font-mono">{lines[idx % lines.length].slice(0,sub)}<span className="text-[var(--accent)] animate-pulse">|</span></span>
 }
-function TorusHero(){
-  const { profile } = useStore()
-  const hasAvatar = profile.avatar && profile.avatar.trim() !== ""
-  return (
-    <div className="absolute inset-0 flex items-center justify-center">
-      {/* Background Glow */}
-      <div className="absolute inset-0 opacity-[0.9]" style={{background:"radial-gradient(560px 380px at 60% 40%, rgba(247,207,106,0.18), transparent 70%)"}}/>
-      
-      {/* Profile Photo Container */}
-      <motion.div 
-        initial={{ scale: 0.8, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        transition={{ duration: 0.8, ease: "easeOut" }}
-        className="relative z-20"
-      >
-        <div className="relative w-56 h-56 md:w-64 md:h-64 rounded-full p-2">
-          {/* Inner Glow/Photo Frame */}
-          <div className="w-full h-full rounded-full overflow-hidden border-[3px] border-[#e7b84b] gold-glow relative bg-[#12121b]">
-            {hasAvatar ? (
-              <img 
-                src={profile.avatar} 
-                alt={profile.name.en} 
-                className="w-full h-full object-cover grayscale-[20%] hover:grayscale-0 transition-all duration-500 scale-105 hover:scale-110"
-              />
-            ) : profile.customLogo ? (
-              <div className="w-full h-full flex items-center justify-center bg-[#12121b] p-6">
-                <img 
-                  src={profile.customLogo} 
-                  alt="Custom Logo" 
-                  className="max-w-full max-h-full object-contain"
-                />
-              </div>
-            ) : (
-              <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#1a1a2e] to-[#0f0f16]">
-                <span className="text-5xl font-bold gold-text opacity-40">MS</span>
-              </div>
-            )}
-            
-            {/* Reflection Overlay */}
-            <div className="absolute inset-0 bg-gradient-to-tr from-yellow-500/10 to-transparent pointer-events-none" />
-          </div>
-
-          {/* Orbiting particles */}
-          <div className="absolute -top-2 -left-2 w-4 h-4 bg-[#f7cf6a] rounded-full gold-glow animate-pulse" />
-          <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-[#e7b84b] rounded-full gold-glow animate-bounce" />
-        </div>
-      </motion.div>
-    </div>
-  )
-}
-function FloatingPill({label, style}:{label:string, style:React.CSSProperties}){
-  return <div style={style} className="absolute px-3 py-[7px] rounded-full glass text-[11.8px] text-[#f1d492] border-yellow-500/20 animate-[wobble_4.5s_ease-in-out_infinite]">{label}</div>
-}
-
 // ============ ABOUT ============
 function AboutPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
   const {theme}=useContext(ThemeCtx); const lt=theme==="light"
   const { profile, education, achievements, visibility: sectionVisibility, pageBackgroundMap: bgMap } = useStore()
   return (
     <PageShell bg={bgMap["/about"]} lang={lang} setLang={setLang} title={t("About Me","আমার সম্পর্কে",lang)} subtitle={t("MD MUNTASIR SHIHAB | Panchagarh","মোঃ মুনতাসির শিহাব | পঞ্চগড়",lang)}>
-      <div className="max-w-6xl mx-auto px-5 md:px-8 mt-8 grid lg:grid-cols-[1.05fr_.95fr] gap-10">
+      <div className="max-w-6xl mx-auto px-4 sm:px-5 md:px-8 mt-8 grid lg:grid-cols-[1.05fr_.95fr] gap-10">
         <div className="space-y-6">
           <MagicCard>
-            <div className={`text-[12px] font-mono mb-3 ${lt?"text-[#a0782e]":"text-[#e4c274]"}`}>{t("BIO","পরিচিতি",lang)}</div>
-            <p className={`text-[16.6px] leading-relaxed ${lt?"text-[#3a3730]":"text-[#d7dbe6]"}`}>{profile.bioLong[lang]}</p>
+            <div className={`text-[12px] font-mono mb-3 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("BIO","পরিচিতি",lang)}</div>
+            <p className={`text-[16.6px] leading-relaxed ${lt?"text-[var(--ink-2)]":"text-[var(--muted)]"}`}>{profile.bioLong[lang]}</p>
             <div className="grid sm:grid-cols-3 gap-4 mt-7 text-[13px]">
-              <div><div className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Location","লোকেশন",lang)}</div><div className={`mt-1 ${lt?"text-[#a0782e]":"text-[#e7d29a]"}`}>{profile.location[lang]}</div></div>
-              <div><div className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Email","ইমেইল",lang)}</div><div className={`mt-1 ${lt?"text-[#a0782e]":"text-[#e7d29a]"}`}>{profile.email}</div></div>
-              <div><div className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Languages","ভাষা",lang)}</div><div className={`mt-1 ${lt?"text-[#a0782e]":"text-[#e7d29a]"}`}>{t("Bangla & English","বাংলা ও ইংরেজি",lang)}</div></div>
+              <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Location","লোকেশন",lang)}</div><div className={`mt-1 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{profile.location[lang]}</div></div>
+              <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Email","ইমেইল",lang)}</div><div className={`mt-1 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{profile.email}</div></div>
+              <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Languages","ভাষা",lang)}</div><div className={`mt-1 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("Bangla & English","বাংলা ও ইংরেজি",lang)}</div></div>
             </div>
           </MagicCard>
           <MagicCard>
-            <div className={`text-[12px] font-mono mb-4 ${lt?"text-[#a0782e]":"text-[#e4c274]"}`}>{t("PERSONAL DETAILS","ব্যক্তিগত তথ্য",lang)}</div>
-            <div className={`grid sm:grid-cols-2 gap-x-6 gap-y-3 text-[13.5px] ${lt?"text-[#5a5449]":"text-[#c6cad6]"}`}>
-              <div><span className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Date of Birth:","জন্ম তারিখ:",lang)}</span> <strong className={lt?"text-[#a0782e]":"text-[#e8d29a]"}>{profile.personalDetails.dob[lang]}</strong></div>
-              <div><span className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Blood Group:","রক্তের গ্রুপ:",lang)}</span> <strong className={lt?"text-[#a0782e]":"text-[#e8d29a]"}>{profile.personalDetails.bloodGroup}</strong></div>
-              <div><span className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Gender:","লিঙ্গ:",lang)}</span> {profile.personalDetails.gender[lang]}</div>
-              <div><span className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Nationality:","জাতীয়তা:",lang)}</span> {profile.personalDetails.nationality[lang]}</div>
-              <div><span className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Religion:","ধর্ম:",lang)}</span> {profile.personalDetails.religion[lang]}</div>
-              <div><span className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Marital Status:","বৈবাহিক অবস্থা:",lang)}</span> {profile.personalDetails.maritalStatus[lang]}</div>
-              <div><span className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Birth Place:","জন্মস্থান:",lang)}</span> {profile.personalDetails.placeOfBirth[lang]}</div>
-              <div><span className={lt?"text-[#8a8278]":"text-[#8e94a3]"}>{t("Occupation:","বর্তমান পেশা:",lang)}</span> {profile.personalDetails.occupation[lang]}</div>
+            <div className={`text-[12px] font-mono mb-4 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("PERSONAL DETAILS","ব্যক্তিগত তথ্য",lang)}</div>
+            <div className={`grid sm:grid-cols-2 gap-x-6 gap-y-3 text-[13.5px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>
+              <div><span className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Date of Birth:","জন্ম তারিখ:",lang)}</span> <strong className={lt?"text-[var(--accent)]":"text-[var(--accent)]"}>{profile.personalDetails.dob[lang]}</strong></div>
+              <div><span className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Blood Group:","রক্তের গ্রুপ:",lang)}</span> <strong className={lt?"text-[var(--accent)]":"text-[var(--accent)]"}>{profile.personalDetails.bloodGroup}</strong></div>
+              <div><span className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Gender:","লিঙ্গ:",lang)}</span> {profile.personalDetails.gender[lang]}</div>
+              <div><span className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Nationality:","জাতীয়তা:",lang)}</span> {profile.personalDetails.nationality[lang]}</div>
+              <div><span className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Religion:","ধর্ম:",lang)}</span> {profile.personalDetails.religion[lang]}</div>
+              <div><span className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Marital Status:","বৈবাহিক অবস্থা:",lang)}</span> {profile.personalDetails.maritalStatus[lang]}</div>
+              <div><span className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Birth Place:","জন্মস্থান:",lang)}</span> {profile.personalDetails.placeOfBirth[lang]}</div>
+              <div><span className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Occupation:","বর্তমান পেশা:",lang)}</span> {profile.personalDetails.occupation[lang]}</div>
             </div>
-            <div className={`mt-5 pt-4 border-t text-[13px] space-y-3 ${lt?"border-[#e5e0d4]":"border-white/[0.08]"}`}>
-              <div><div className={`font-mono text-[11.5px] uppercase ${lt?"text-[#8a8278]":"text-[#8e94a3]"}`}>{t("Academic Info:","একাডেমিক তথ্য:",lang)}</div><div className={`mt-1 ${lt?"text-[#3a3730]":"text-[#d7dbe6]"}`}>{profile.personalDetails.academicStatus[lang]} ({profile.personalDetails.department[lang]} Dept, {profile.personalDetails.university[lang]})</div></div>
-              <div><div className={`font-mono text-[11.5px] uppercase ${lt?"text-[#8a8278]":"text-[#8e94a3]"}`}>{t("Present Address:","বর্তমান ঠিকানা:",lang)}</div><div className={`mt-1 ${lt?"text-[#3a3730]":"text-[#d7dbe6]"}`}>{profile.personalDetails.presentAddress[lang]}</div></div>
-              <div><div className={`font-mono text-[11.5px] uppercase ${lt?"text-[#8a8278]":"text-[#8e94a3]"}`}>{t("Permanent Address:","স্থায়ী ঠিকানা:",lang)}</div><div className={`mt-1 ${lt?"text-[#3a3730]":"text-[#d7dbe6]"}`}>{profile.personalDetails.permanentAddress[lang]}</div></div>
+            <div className={`mt-5 pt-4 border-t text-[13px] space-y-3 ${lt?"border-[var(--line)]":"border-[var(--line)]"}`}>
+              <div><div className={`font-mono text-[11.5px] uppercase ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Academic Info:","একাডেমিক তথ্য:",lang)}</div><div className={`mt-1 ${lt?"text-[var(--ink-2)]":"text-[var(--muted)]"}`}>{profile.personalDetails.academicStatus[lang]} ({profile.personalDetails.department[lang]} Dept, {profile.personalDetails.university[lang]})</div></div>
+              <div><div className={`font-mono text-[11.5px] uppercase ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Present Address:","বর্তমান ঠিকানা:",lang)}</div><div className={`mt-1 ${lt?"text-[var(--ink-2)]":"text-[var(--muted)]"}`}>{profile.personalDetails.presentAddress[lang]}</div></div>
+              <div><div className={`font-mono text-[11.5px] uppercase ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Permanent Address:","স্থায়ী ঠিকানা:",lang)}</div><div className={`mt-1 ${lt?"text-[var(--ink-2)]":"text-[var(--muted)]"}`}>{profile.personalDetails.permanentAddress[lang]}</div></div>
             </div>
           </MagicCard>
         </div>
         <div className="space-y-6">
           {/* Education Section */}
           <div className={`p-6 rounded-[22px] border relative overflow-hidden transition-all duration-300 ${
-            lt ? "bg-white/40 border-[#e5e0d4] shadow-sm" : "bg-black/30 border-white/[0.08] backdrop-blur-md"
+            lt ? "bg-white/40 border-[var(--line)] shadow-sm" : "bg-black/30 border-[var(--line)] backdrop-blur-md"
           }`}>
             <div className="flex items-center gap-2.5 mb-6">
-              <div className={`p-2 rounded-lg ${lt ? "bg-[#e7b84b]/10 text-[#a0782e]" : "bg-[#e7b84b]/20 text-[#e4c274]"}`}>
+              <div className={`p-2 rounded-lg ${lt ? "bg-[var(--ink)]/10 text-[var(--accent)]" : "bg-[var(--ink)]/20 text-[var(--accent)]"}`}>
                 <GraduationCap size={20} />
               </div>
-              <div className={`text-[13px] font-mono tracking-wider uppercase ${lt ? "text-[#a0782e]" : "text-[#e4c274]"}`}>
+              <div className={`text-[13px] font-mono tracking-wider uppercase ${lt ? "text-[var(--accent)]" : "text-[var(--accent)]"}`}>
                 {t("EDUCATION", "শিক্ষাগত যোগ্যতা", lang)}
               </div>
             </div>
 
-            <div className="relative pl-5 border-l-2 border-dashed border-[#e7b84b]/30 space-y-6 ml-3">
+            <div className="relative pl-5 border-l-2 border-dashed border-[var(--accent)]/30 space-y-6 ml-3">
               {education.map((ed, idx) => (
                 <motion.div
                   key={`${ed.school}-${ed.period}`}
@@ -720,28 +723,28 @@ function AboutPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
                   {/* Outer dot indicator */}
                   <div className={`absolute -left-[30px] top-1.5 w-4.5 h-4.5 rounded-full border-2 transition-all duration-300 flex items-center justify-center ${
                     lt 
-                      ? "bg-white border-[#a0782e] group-hover:bg-[#a0782e]" 
-                      : "bg-[#12121b] border-[#e4c274] group-hover:bg-[#e4c274]"
+                      ? "bg-white border-[var(--accent)] group-hover:bg-[var(--accent)]" 
+                      : "bg-[var(--surface)] border-[#e4c274] group-hover:bg-[#e4c274]"
                   }`}>
                     <div className="w-1.5 h-1.5 rounded-full bg-current opacity-60" />
                   </div>
 
                   <div className={`p-4 rounded-[14px] border transition-all duration-300 ${
                     lt 
-                      ? "bg-white/60 border-[#e5e0d4]/60 group-hover:border-[#a0782e]/40 group-hover:shadow-md" 
-                      : "bg-white/[0.02] border-white/[0.04] group-hover:border-white/[0.12] group-hover:bg-white/[0.04] group-hover:shadow-[0_8px_30px_rgb(0,0,0,0.2)]"
+                      ? "bg-white/60 border-[var(--line)]/60 group-hover:border-[var(--accent)]/40 group-hover:shadow-md" 
+                      : "bg-white/[0.02] border-white/[0.04] group-hover:border-[var(--line-strong)] group-hover:bg-[var(--surface-2)] group-hover:shadow-[0_8px_30px_rgb(0,0,0,0.2)]"
                   }`}>
                     <div className={`text-[16px] font-[650] tracking-tight leading-snug transition-colors duration-300 ${
-                      lt ? "text-[#1a1a1f] group-hover:text-[#a0782e]" : "text-[#e8e9ef] group-hover:text-[#e4c274]"
+                      lt ? "text-[var(--ink)] group-hover:text-[var(--accent)]" : "text-[var(--ink)] group-hover:text-[var(--accent)]"
                     }`}>
                       {ed.degree[lang]}
                     </div>
-                    <div className={`text-[13.5px] font-[550] mt-1 ${lt ? "text-[#a0782e]" : "text-[#d5b96f]"}`}>
+                    <div className={`text-[13.5px] font-[550] mt-1 ${lt ? "text-[var(--accent)]" : "text-[var(--accent)]"}`}>
                       {ed.school}
                     </div>
-                    <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 mt-2 text-[12.5px] ${lt ? "text-[#8a8278]" : "text-[#a9aebd]"}`}>
+                    <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 mt-2 text-[12.5px] ${lt ? "text-[var(--muted)]" : "text-[var(--muted)]"}`}>
                       <span className={`px-2 py-0.5 rounded-md text-[11px] font-[600] ${
-                        lt ? "bg-black/5 text-[#5a5449]" : "bg-white/5 text-[#ccd0dc]"
+                        lt ? "bg-black/5 text-[var(--muted)]" : "bg-[var(--surface-2)] text-[var(--muted)]"
                       }`}>
                         {ed.period}
                       </span>
@@ -761,13 +764,13 @@ function AboutPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
           {/* Achievements Section */}
           <SectionWrapper enabled={sectionVisibility.achievements} data={achievements}>
             <div className={`p-6 rounded-[22px] border relative overflow-hidden transition-all duration-300 ${
-              lt ? "bg-white/40 border-[#e5e0d4] shadow-sm" : "bg-black/30 border-white/[0.08] backdrop-blur-md"
+              lt ? "bg-white/40 border-[var(--line)] shadow-sm" : "bg-black/30 border-[var(--line)] backdrop-blur-md"
             }`}>
               <div className="flex items-center gap-2.5 mb-6">
-                <div className={`p-2 rounded-lg ${lt ? "bg-[#e7b84b]/10 text-[#a0782e]" : "bg-[#e7b84b]/20 text-[#e4c274]"}`}>
+                <div className={`p-2 rounded-lg ${lt ? "bg-[var(--ink)]/10 text-[var(--accent)]" : "bg-[var(--ink)]/20 text-[var(--accent)]"}`}>
                   <Award size={20} />
                 </div>
-                <div className={`text-[13px] font-mono tracking-wider uppercase ${lt ? "text-[#a0782e]" : "text-[#e4c274]"}`}>
+                <div className={`text-[13px] font-mono tracking-wider uppercase ${lt ? "text-[var(--accent)]" : "text-[var(--accent)]"}`}>
                   {t("ACHIEVEMENTS", "অর্জনসমূহ", lang)}
                 </div>
               </div>
@@ -783,17 +786,17 @@ function AboutPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
                     whileHover={{ scale: 1.015, x: 4 }}
                     className={`flex items-start gap-3.5 p-4 rounded-[14px] border transition-all duration-300 cursor-default group ${
                       lt
-                        ? "bg-white/60 border-[#e5e0d4]/60 hover:border-[#a0782e]/40 hover:bg-white hover:shadow-sm"
-                        : "bg-white/[0.02] border-white/[0.04] hover:border-white/[0.12] hover:bg-white/[0.04] hover:shadow-[0_8px_30px_rgb(0,0,0,0.15)]"
+                        ? "bg-white/60 border-[var(--line)]/60 hover:border-[var(--accent)]/40 hover:bg-white hover:shadow-sm"
+                        : "bg-white/[0.02] border-white/[0.04] hover:border-[var(--line-strong)] hover:bg-[var(--surface-2)] hover:shadow-[0_8px_30px_rgb(0,0,0,0.15)]"
                     }`}
                   >
                     <div className={`p-2 rounded-lg transition-transform duration-300 group-hover:rotate-12 ${
-                      lt ? "bg-[#e7b84b]/8 text-[#a0782e]" : "bg-[#e7b84b]/12 text-[#e4c274]"
+                      lt ? "bg-[var(--ink)]/8 text-[var(--accent)]" : "bg-[var(--ink)]/12 text-[var(--accent)]"
                     }`}>
                       <Star size={16} className="fill-current" />
                     </div>
                     <div className={`text-[14px] leading-relaxed transition-colors duration-300 ${
-                      lt ? "text-[#3a3730] group-hover:text-[#1a1a1f]" : "text-[#ccd0dc] group-hover:text-[#e8e9ef]"
+                      lt ? "text-[var(--ink-2)] group-hover:text-[var(--ink)]" : "text-[var(--muted)] group-hover:text-[var(--ink)]"
                     }`}>
                       {a[lang]}
                     </div>
@@ -814,7 +817,7 @@ function AboutPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
                 : "bg-emerald-500/5 border-emerald-500/10 hover:border-emerald-500/20"
             }`}
           >
-            <span className="w-2.5 h-2.5 rounded-full bg-[#5bd07a] shadow-[0_0_14px_rgba(91,208,122,.6)] animate-pulse" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#3f9d5a] shadow-[0_0_14px_rgba(91,208,122,.6)] animate-pulse" />
             <span className={`text-[13.5px] font-[550] ${lt ? "text-[#3d7a3d]" : "text-[#c5d9c7]"}`}>
               {t("Open to work | Remote / Hybrid | GMT+6", "কাজের জন্য উন্মুক্ত | রিমোট / হাইব্রিড | GMT+6", lang)}
             </span>
@@ -830,18 +833,18 @@ function ExperiencePage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
   const { experience, pageBackgroundMap: bgMap } = useStore()
   return (
     <PageShell bg={bgMap["/experience"]} lang={lang} setLang={setLang} title={t("Experience","অভিজ্ঞতা",lang)} subtitle="2022 — Present">
-      <div className="max-w-4xl mx-auto px-5 md:px-8 mt-10 relative">
+      <div className="max-w-4xl mx-auto px-4 sm:px-5 md:px-8 mt-10 relative">
         <div className="absolute left-[18px] md:left-1/2 top-0 bottom-0 w-[2px] bg-gradient-to-b from-yellow-500/40 via-yellow-500/14 to-transparent -translate-x-1/2" />
         <div className="space-y-10">
           {experience.map((ex,i)=>(
             <motion.div key={ex.id} initial={{opacity:0, y:18}} whileInView={{opacity:1, y:0}} viewport={{once:true}} transition={{duration:.44, delay:i*0.07}}
               className={`relative md:w-[calc(50%-34px)] ${i%2===0 ? 'md:mr-auto' : 'md:ml-auto'}`}>
               <MagicCard>
-                <div className="text-[11.5px] font-mono text-[#e6c474]">{ex.period} | {ex.location}</div>
+                <div className="text-[11.5px] font-mono text-[var(--accent)]">{ex.period} | {ex.location}</div>
                 <div className="text-[18.5px] font-[700] mt-[6px]">{ex.role[lang]}</div>
-                <div className="text-[14px] text-[#d5b96f]">{ex.company}</div>
+                <div className="text-[14px] text-[var(--accent)]">{ex.company}</div>
                 <ul className="mt-3 space-y-[7px] text-[13.8px] list-disc pl-5">{ex.bullets[lang].map((b:string, bi:number)=><li key={bi}>{b}</li>)}</ul>
-                <div className="flex flex-wrap gap-2 mt-4">{ex.tags.map(tg=> <span key={tg} className="text-[11px] px-[10px] py-[4px] rounded-full bg-white/[0.05] border border-white/[0.08] text-[#ddc08a]">{tg}</span>)}</div>
+                <div className="flex flex-wrap gap-2 mt-4">{(ex.tags || []).map(tg=> <span key={tg} className="text-[11px] px-[10px] py-[4px] rounded-full bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]">{tg}</span>)}</div>
               </MagicCard>
             </motion.div>
           ))}
@@ -859,17 +862,17 @@ function SkillsPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
   const filtered = useMemo(()=> cat==="all" ? skills : skills.filter(s=>s.cat===cat), [skills, cat])
   return (
     <PageShell bg={bgMap["/skills"]} lang={lang} setLang={setLang} title={t("Skills & Technologies","দক্ষতা ও টেকনোলজি",lang)} subtitle={t("Design | Statistics | Web","ডিজাইন | পরিসংখ্যান | ওয়েব",lang)}>
-      <div className="max-w-6xl mx-auto px-5 md:px-8 mt-8">
+      <div className="max-w-6xl mx-auto px-4 sm:px-5 md:px-8 mt-8">
         <div className="flex gap-2 mb-7 text-[13px]">
           {([["all",t("All","সব",lang)],["dev",t("Technical","টেকনিক্যাল",lang)],["design",t("Design","ডিজাইন",lang)]] as const).map(([k,label])=>(
-            <button key={k} onClick={()=>setCat(k as any)} className={`px-4 py-[9px] rounded-full border ${cat===k?(lt?"border-[#dbc897] bg-[#f9f2e2] text-[#8a6b2b]":"border-yellow-500/50 bg-yellow-500/7 text-[#f6d78a]"):(lt?"border-[#e5e0d4] text-[#7a7366]":"border-white/[0.11] text-[#b9beca]")}`}>{label}</button>
+            <button key={k} onClick={()=>setCat(k as any)} className={`px-4 py-[9px] rounded-full border ${cat===k?(lt?"border-[var(--line)] bg-[var(--surface-2)] text-[var(--accent)]":"border-yellow-500/50 bg-yellow-500/7 text-[var(--accent)]"):(lt?"border-[var(--line)] text-[var(--muted)]":"border-[var(--line)] text-[#b9beca]")}`}>{label}</button>
           ))}
         </div>
         <div className="grid md:grid-cols-2 gap-5">
           {filtered.map(s=>(
-            <div key={s.name} className={`rounded-[16px] px-5 py-4 ${lt?"bg-white/80 border border-[#e5e0d4]":"glass"}`}>
-              <div className="flex items-center justify-between text-[14px]"><div className="font-[550]">{s.name}</div><div className={`font-mono text-[12.5px] ${lt?"text-[#a0782e]":"text-[#d8ba73]"}`}>{s.level}%</div></div>
-              <div className={`h-[8px] rounded-full mt-3 overflow-hidden ${lt?"bg-[#e5e0d4]":"bg-white/[0.07]"}`}>
+            <div key={s.name} className={`rounded-[16px] px-5 py-4 ${lt?"bg-[var(--surface)] border border-[var(--line)]":"glass"}`}>
+              <div className="flex items-center justify-between text-[14px]"><div className="font-[550]">{s.name}</div><div className={`font-mono text-[12.5px] ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{s.level}%</div></div>
+              <div className={`h-[8px] rounded-full mt-3 overflow-hidden ${lt?"bg-[var(--line)]":"bg-white/[0.07]"}`}>
                 <motion.div initial={{width:0}} whileInView={{width: `${s.level}%`}} viewport={{once:true}} transition={{duration:1.1, ease:"easeOut"}}
                   className="h-full rounded-full" style={{background:"linear-gradient(90deg,#f7d98a,#d9a43d)"}}/>
               </div>
@@ -877,9 +880,9 @@ function SkillsPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
           ))}
         </div>
         <div className="mt-10">
-          <div className={`text-[12px] font-mono mb-3 ${lt?"text-[#a0782e]":"text-[#e4c274]"}`}>{t("TOOLBELT","টুলসমূহ",lang)}</div>
+          <div className={`text-[12px] font-mono mb-3 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("TOOLBELT","টুলসমূহ",lang)}</div>
           <div className="flex flex-wrap gap-[10px]">
-            {tools.map(tl=> <span key={tl} className={`px-[13px] py-[8px] rounded-full text-[12.8px] transition-colors ${lt?"bg-[#f0e6cf] text-[#6b5328] border border-[#dbc897]":"glass text-[#d0d3dc] hover:border-yellow-500/30"}`}>{tl}</span>)}
+            {tools.map(tl=> <span key={tl} className={`px-[13px] py-[8px] rounded-full text-[12.8px] transition-colors ${lt?"bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]":"glass text-[var(--muted)] hover:border-yellow-500/30"}`}>{tl}</span>)}
           </div>
         </div>
       </div>
@@ -894,32 +897,34 @@ function ProjectsPage({lang,setLang,onSelectProject}:{lang:Lang,setLang:(l:Lang)
   const [tab, setTab] = useState<"projects"|"github">("projects")
   return (
     <PageShell bg={bgMap["/projects"]} lang={lang} setLang={setLang} title={t("Projects","প্রজেক্ট",lang)} subtitle={t("Portfolio | Open Source","পোর্টফোলিও | ওপেন সোর্স",lang)}>
-      <div className="max-w-6xl mx-auto px-5 md:px-8 mt-6">
+      <div className="max-w-6xl mx-auto px-4 sm:px-5 md:px-8 mt-6">
         <div className="flex gap-2 mb-7 text-[13.5px]">
-          <button onClick={()=>setTab("projects")} className={`px-5 py-[9px] rounded-full border font-[550] ${tab==="projects"?(lt?"border-[#dbc897] bg-[#f9f2e2] text-[#8a6b2b]":"border-yellow-500/50 bg-yellow-500/7 text-[#f6d78a]"):(lt?"border-[#e5e0d4] text-[#7a7366]":"border-white/[0.11] text-[#bdc2ce]")}`}>{t("Projects","প্রজেক্ট",lang)}</button>
-          <button onClick={()=>setTab("github")} className={`px-5 py-[9px] rounded-full border font-[550] ${tab==="github"?(lt?"border-[#dbc897] bg-[#f9f2e2] text-[#8a6b2b]":"border-yellow-500/50 bg-yellow-500/7 text-[#f6d78a]"):(lt?"border-[#e5e0d4] text-[#7a7366]":"border-white/[0.11] text-[#bdc2ce]")}`}>{t("GitHub Stats","গিটহাব পরিসংখ্যান",lang)}</button>
+          <button onClick={()=>setTab("projects")} className={`px-5 py-[9px] rounded-full border font-[550] ${tab==="projects"?(lt?"border-[var(--line)] bg-[var(--surface-2)] text-[var(--accent)]":"border-yellow-500/50 bg-yellow-500/7 text-[var(--accent)]"):(lt?"border-[var(--line)] text-[var(--muted)]":"border-[var(--line)] text-[var(--muted)]")}`}>{t("Projects","প্রজেক্ট",lang)}</button>
+          <button onClick={()=>setTab("github")} className={`px-5 py-[9px] rounded-full border font-[550] ${tab==="github"?(lt?"border-[var(--line)] bg-[var(--surface-2)] text-[var(--accent)]":"border-yellow-500/50 bg-yellow-500/7 text-[var(--accent)]"):(lt?"border-[var(--line)] text-[var(--muted)]":"border-[var(--line)] text-[var(--muted)]")}`}>{t("GitHub Stats","গিটহাব পরিসংখ্যান",lang)}</button>
         </div>
         {tab==="projects" && (
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
             {projects.map(pr=>(
               <div key={pr.id} className="cursor-pointer" onClick={() => onSelectProject(pr)}>
                 <MagicCard className="group h-full">
-                  <div className={`aspect-[16/9.7] rounded-[14px] relative overflow-hidden ${lt?"bg-[#f0e6cf] border border-[#e5e0d4]":"bg-[#10111a] border border-white/[0.07]"}`}>
-                    {pr.img && <img src={pr.img} alt={pr.title[lang]} className="absolute inset-0 w-full h-full object-cover transition-transform group-hover:scale-105" />}
+                  <div className={`aspect-[16/9.7] rounded-[14px] relative overflow-hidden ${lt?"bg-[var(--surface-2)] border border-[var(--line)]":"bg-[var(--surface)] border border-[var(--line)]"}`}>
+                    {pr.img && <img src={pr.img} alt={pr.title[lang]} loading="lazy" decoding="async" className="absolute inset-0 w-full h-full object-cover transition-transform group-hover:scale-105" />}
                     <div className="absolute inset-0 opacity-[.28]" style={{background:"linear-gradient(125deg, rgba(231,184,75,.22), transparent 55%)"}}/>
-                    <div className={`absolute top-3 left-3 text-[11px] font-mono px-2 py-[4px] rounded-full ${lt?"bg-white/60 border border-[#dbc897] text-[#8a6b2b]":"bg-black/40 border border-white/[0.10] text-[#e8cd8a]"}`}>{pr.year}</div>
-                    <div className="absolute bottom-3 right-3"><ArrowUpRight size={17} className="text-[#e7c77a] opacity-80 group-hover:translate-x-[2px] group-hover:-translate-y-[2px] transition-transform"/></div>
+                    <div className={`absolute top-3 left-3 text-[11px] font-mono px-2 py-[4px] rounded-full ${lt?"bg-white/60 border border-[var(--line)] text-[var(--accent)]":"bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]"}`}>{pr.year}</div>
+                    <div className="absolute bottom-3 right-3"><ArrowUpRight size={17} className="text-[var(--accent)] opacity-80 group-hover:translate-x-[2px] group-hover:-translate-y-[2px] transition-transform"/></div>
                   </div>
                   <div className="mt-[14px] text-[17px] font-[650] tracking-[-0.011em]">{pr.title[lang]}</div>
-                  <div className={`text-[13.5px] mt-[6px] leading-relaxed ${lt?"text-[#7a7366]":"text-[#aeb3c0]"}`}>{pr.blurb[lang]}</div>
-                  <div className="flex flex-wrap gap-[7px] mt-[12px]">{pr.tags.map(tag=><span key={tag} className={`text-[11px] px-[9px] py-[4px] rounded-full ${lt?"bg-[#f0e6cf] text-[#8a6b2b] border border-[#dbc897]":"bg-white/[0.045] border border-white/[0.076] text-[#d0b67f]"}`}>{tag}</span>)}</div>
+                  <div className={`text-[13.5px] mt-[6px] leading-relaxed ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{pr.blurb[lang]}</div>
+                  <div className="flex flex-wrap gap-[7px] mt-[12px]">{(pr.tags || []).map(tag=><span key={tag} className={`text-[11px] px-[9px] py-[4px] rounded-full ${lt?"bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]":"bg-[var(--surface-2)] border border-white/[0.076] text-[var(--accent)]"}`}>{tag}</span>)}</div>
                 </MagicCard>
               </div>
             ))}
           </div>
         )}
         {tab==="github" && (
-          <GitHubLiveStats lang={lang} light={lt} />
+          <Suspense fallback={<div className="glass rounded-[18px] p-8 text-center text-[13px] text-[var(--muted)]">Loading GitHub stats…</div>}>
+            <GitHubLiveStats lang={lang} light={lt} />
+          </Suspense>
         )}
       </div>
     </PageShell>
@@ -929,50 +934,148 @@ function ProjectsPage({lang,setLang,onSelectProject}:{lang:Lang,setLang:(l:Lang)
 // ============ BLOG ============
 function BlogPage({lang,setLang,onSelectBlog}:{lang:Lang,setLang:(l:Lang)=>void,onSelectBlog:(b:any)=>void}){
   const { blogPosts, pageBackgroundMap: bgMap } = useStore()
+  // Sorting, "is it live yet?" and the newspaper lead story all come from the
+  // post's publish timestamp — nothing has to be arranged by hand.
+  const now = useNow(60000)
+  const posts = livePosts(blogPosts, now)
+  const [lead, ...rest] = posts
+
+  // group the remaining stories by month so the page reads like a paper
+  const groups: { key: string; label: string; posts: typeof rest }[] = []
+  for (const post of rest) {
+    const key = monthKey(post)
+    const last = groups[groups.length - 1]
+    if (last && last.key === key) last.posts.push(post)
+    else groups.push({ key, label: monthLabel(post, lang), posts: [post] })
+  }
+
+  const today = new Date(now).toLocaleDateString(lang === "bn" ? "bn-BD" : "en-GB", { day: "numeric", month: "long", year: "numeric" })
+
   return (
     <PageShell bg={bgMap["/blog"]} lang={lang} setLang={setLang} title={t("Blog","ব্লগ",lang)} subtitle={t("Articles & Notes","লেখালেখি ও নোটস",lang)}>
-      <div className="max-w-5xl mx-auto px-5 md:px-8 mt-8 grid md:grid-cols-3 gap-5">
-        {blogPosts.map(post=>(
-          <div key={post.slug} className="cursor-pointer" onClick={() => onSelectBlog(post)}>
-            <MagicCard className="h-full">
-              {post.image && (
-                <div className="aspect-[16/10] w-full overflow-hidden rounded-[12px] border border-white/[0.08] mb-3 bg-black/20">
-                  <img src={post.image} alt={post.title[lang]} className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-500" />
+      <div className="max-w-5xl mx-auto px-4 sm:px-5 md:px-8 mt-8">
+        {/* masthead — newest story is always in the top slot */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-3">
+          <div className="kicker">{t("JOURNAL","জার্নাল",lang)}</div>
+          <div className="text-[11px] font-mono text-[var(--muted)]">{today}</div>
+        </div>
+
+        {posts.length === 0 ? (
+          <div className="glass rounded-[14px] px-6 py-16 text-center mt-8">
+            <div className="text-[16px] font-[600] text-[var(--ink)]">{t("No articles published yet.","এখনো কোনো লেখা প্রকাশিত হয়নি।",lang)}</div>
+            <div className="text-[13px] text-[var(--muted)] mt-2">{t("Published posts appear here automatically, newest first.","প্রকাশিত লেখা এখানে স্বয়ংক্রিয়ভাবে নতুন থেকে পুরোনো ক্রমে আসবে।",lang)}</div>
+          </div>
+        ) : (
+          <>
+            {/* LEAD STORY */}
+            <article
+              onClick={() => onSelectBlog(lead)}
+              className="group grid lg:grid-cols-[1.3fr_1fr] gap-6 lg:gap-10 items-start mt-7 cursor-pointer"
+            >
+              {lead.image ? (
+                <div className="aspect-[16/10] w-full overflow-hidden rounded-[14px] border border-[var(--line)] bg-[var(--surface-2)]">
+                  <img src={lead.image} alt={lead.title[lang]} decoding="async" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]" />
+                </div>
+              ) : (
+                <div className="aspect-[16/10] w-full rounded-[14px] border border-dashed border-[var(--line-strong)] bg-[var(--surface-2)] flex items-center justify-center">
+                  <span className="text-[11px] font-mono text-[var(--muted)]">MS</span>
                 </div>
               )}
-              <div className="text-[11px] font-mono text-[#dabe75]">{post.date} | {post.read}</div>
-              <div className="text-[18px] font-[650] mt-2 leading-snug tracking-[-0.011em]">{post.title[lang]}</div>
-              <div className="text-[13.4px] text-[#aeb3c0] mt-2 line-clamp-3">{post.excerpt[lang]}</div>
-              <div className="flex flex-wrap gap-1.5 mt-4">
-                {post.tags.map(tg=><span key={tg} className="text-[10px] px-2.5 py-[3px] rounded-full bg-white/[0.05] border border-white/[0.08] text-[#d8bc7d]">{tg}</span>)}
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.16em] px-2 py-[3px] rounded-full bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--line)]">
+                    {t("Latest","সর্বশেষ",lang)}
+                  </span>
+                  <span className="text-[11px] font-mono text-[var(--muted)]">{formatPostDate(lead, lang)}</span>
+                </div>
+                <h2 className="h-display text-[26px] sm:text-[30px] md:text-[34px] leading-[1.1] mt-3 text-[var(--ink)]">
+                  {lead.title[lang]}
+                </h2>
+                <p className="text-[14.5px] leading-relaxed text-[var(--muted)] mt-3 line-clamp-4">{lead.excerpt[lang]}</p>
+                <div className="flex items-center gap-3 mt-4 text-[12px] text-[var(--muted)]">
+                  <span>{lead.read}</span>
+                  <span className="w-1 h-1 rounded-full bg-[var(--line-strong)]" />
+                  <span className="text-[var(--accent)] inline-flex items-center gap-1">{t("Read article","লেখাটি পড়ুন",lang)} <ArrowUpRight size={13}/></span>
+                </div>
+                {(lead.tags || []).length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-4">
+                    {lead.tags.map(tg=><span key={tg} className="text-[10.5px] px-2.5 py-[3px] rounded-full bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]">{tg}</span>)}
+                  </div>
+                )}
               </div>
-            </MagicCard>
-          </div>
-        ))}
+            </article>
+
+            {rest.length > 0 && (
+              <section className="mt-12">
+                <div className="flex items-end justify-between gap-3 border-b border-[var(--line)] pb-3 mb-6">
+                  <h3 className="text-[15px] font-[600] text-[var(--ink)]">{t("All articles","সব লেখা",lang)}</h3>
+                  <span className="text-[11px] font-mono text-[var(--muted)]">{rest.length} {t("more","আরও",lang)}</span>
+                </div>
+
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-8">
+                  {groups.map(group => (
+                    <Fragment key={group.key}>
+                      <div className="col-span-full flex items-center gap-3 pt-1">
+                        <span className="text-[11px] font-mono uppercase tracking-[0.16em] text-[var(--muted)]">{group.label}</span>
+                        <span className="flex-1 h-px bg-[var(--line)]" />
+                      </div>
+                      {group.posts.map(post => (
+                        <article key={post.slug} onClick={() => onSelectBlog(post)} className="group cursor-pointer min-w-0">
+                          {post.image && (
+                            <div className="aspect-[16/10] w-full overflow-hidden rounded-[10px] border border-[var(--line)] mb-3 bg-[var(--surface-2)]">
+                              <img src={post.image} alt={post.title[lang]} loading="lazy" decoding="async" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
+                            </div>
+                          )}
+                          <div className="text-[11px] font-mono text-[var(--accent)]">{formatPostDate(post, lang)} · {post.read}</div>
+                          <h4 className="text-[16.5px] font-[600] leading-snug tracking-[-0.01em] mt-1.5 text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors">{post.title[lang]}</h4>
+                          <p className="text-[13px] text-[var(--muted)] mt-1.5 line-clamp-3">{post.excerpt[lang]}</p>
+                        </article>
+                      ))}
+                    </Fragment>
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
+        )}
       </div>
     </PageShell>
   )
 }
+
 function BlogDetail({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
   const {slug}=useParams()
-  const { blogPosts } = useStore()
-  const post = blogPosts.find(b=>b.slug===slug)
-  if(!post) return <Navigate to="/blog" replace />
+  const { blogPosts, loading } = useStore()
+  const now = useNow(60000)
+  const post = sortPosts(blogPosts).find(b=>b.slug===slug)
+  // While the store is still hydrating we cannot know whether the slug exists —
+  // bouncing to /blog here would break every deep link on a cold load.
+  if (loading && !post) {
+    return (
+      <PageShell bg="starGlow" lang={lang} setLang={setLang} title={t("Blog","ব্লগ",lang)}>
+        <div className="max-w-3xl mx-auto px-4 sm:px-5 md:px-8 mt-16 text-center text-[13px] text-[var(--muted)]">
+          {t("Loading article…","লেখাটি লোড হচ্ছে…",lang)}
+        </div>
+      </PageShell>
+    )
+  }
+  // a draft or a not-yet-due scheduled post has no public URL
+  if(!post || !isLive(post, now)) return <Navigate to="/blog" replace />
   return (
-    <PageShell bg="starGlow" lang={lang} setLang={setLang} title={post.title[lang]} subtitle={`${post.date} | ${post.read}`} description={post.excerpt[lang]}>
-      <article className="max-w-3xl mx-auto px-5 md:px-8 mt-8">
+    <PageShell bg="starGlow" lang={lang} setLang={setLang} title={post.title[lang]} subtitle={`${formatPostDate(post, lang)} | ${post.read}`} description={post.excerpt[lang]}>
+      <article className="max-w-3xl mx-auto px-4 sm:px-5 md:px-8 mt-8">
         <MagicCard>
           {post.image && (
-            <div className="aspect-[16/9] w-full overflow-hidden rounded-[14px] border border-white/[0.08] mb-6 bg-black/20">
-              <img src={post.image} alt={post.title[lang]} className="w-full h-full object-cover" />
+            <div className="aspect-[16/9] w-full overflow-hidden rounded-[14px] border border-[var(--line)] mb-6 bg-[var(--surface-2)]">
+              <img src={post.image} alt={post.title[lang]} decoding="async" className="w-full h-full object-cover" />
             </div>
           )}
           <div className="text-[15.5px] leading-relaxed whitespace-pre-wrap space-y-4">
             {post.content ? post.content[lang] : post.excerpt[lang]}
           </div>
-          <div className="flex flex-wrap gap-2 mt-6 text-[11.5px]">{post.tags.map(tg=><span key={tg} className="px-3 py-[5px] rounded-full bg-white/[0.045] border border-white/[0.08] text-[#dec58a]">{tg}</span>)}</div>
+          <div className="flex flex-wrap gap-2 mt-6 text-[11.5px]">{(post.tags || []).map(tg=><span key={tg} className="px-3 py-[5px] rounded-full bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]">{tg}</span>)}</div>
         </MagicCard>
-        <div className="mt-5 text-[13px]"><Link to="/blog" className="hover:text-[#f0cf89]">{t("Back to blog","ব্লগে ফিরুন",lang)}</Link></div>
+        <div className="mt-5 text-[13px]"><Link to="/blog" className="hover:text-[var(--accent)]">{t("Back to blog","ব্লগে ফিরুন",lang)}</Link></div>
       </article>
     </PageShell>
   )
@@ -984,15 +1087,15 @@ function TestimonialsPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
   const { testimonials, recommendations, pageBackgroundMap: bgMap } = useStore()
   return (
     <PageShell bg={bgMap["/testimonials"]} lang={lang} setLang={setLang} title={t("Testimonials","প্রশংসাপত্র",lang)} subtitle={t("Reviews & Recommendations","রিভিউ ও সুপারিশ",lang)}>
-      <div className="max-w-5xl mx-auto px-5 md:px-8 mt-8">
+      <div className="max-w-5xl mx-auto px-4 sm:px-5 md:px-8 mt-8">
         {/* Testimonials */}
         <SectionHeading kicker={t("Client Reviews","ক্লায়েন্ট রিভিউ",lang)} title={t("What people say about me","আমার সম্পর্কে মানুষ যা বলে",lang)} />
         <div className="grid md:grid-cols-2 gap-5">
           {testimonials.map((tm,i)=>(
             <MagicCard key={i}>
-              <div className="flex gap-1 text-[#f1ce7b] mb-3">{Array.from({length:5}).map((_,k)=><Star key={k} size={14} fill="#f1ce7b"/>)}</div>
+              <div className="flex gap-1 text-[var(--accent)] mb-3">{Array.from({length:5}).map((_,k)=><Star key={k} size={14} fill="#f1ce7b"/>)}</div>
               <div className="text-[15.4px] leading-relaxed">"{tm.text[lang]}"</div>
-              <div className={`mt-4 text-[13.4px] ${lt?"text-[#7a7366]":"text-[#aeb3c0]"}`}>{tm.name} — <span className={lt?"text-[#a0782e]":"text-[#e5c576]"}>{tm.role[lang]}</span></div>
+              <div className={`mt-4 text-[13.4px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{tm.name} — <span className={lt?"text-[var(--accent)]":"text-[var(--accent)]"}>{tm.role[lang]}</span></div>
             </MagicCard>
           ))}
         </div>
@@ -1003,22 +1106,22 @@ function TestimonialsPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
             <div className="grid md:grid-cols-2 gap-5">
               {recommendations.map((r)=>(
                 <div key={r.name} className="rounded-[20px]">
-                  <div className={`rounded-[20px] p-[20px] ${lt?"bg-white/80 border border-[#e5e0d4]":"glass"}`}>
+                  <div className={`rounded-[20px] p-[20px] ${lt?"bg-[var(--surface)] border border-[var(--line)]":"glass"}`}>
                     <div className="flex items-center gap-3">
                       {r.avatar ? (
-                        <img src={r.avatar} alt={r.name} className="w-12 h-12 rounded-full object-cover border border-[#e7b84b]/30" />
+                        <img src={r.avatar} alt={r.name} loading="lazy" decoding="async" className="w-12 h-12 rounded-full object-cover border border-[var(--accent)]/30" />
                       ) : (
-                        <div className={`w-12 h-12 rounded-full flex items-center justify-center text-[13px] font-[700] ${lt?"bg-[#f0e6cf] border border-[#dbc897] text-[#8a6b2b]":"gold-ring bg-[#14141f]"}`}>
+                        <div className={`w-12 h-12 rounded-full flex items-center justify-center text-[13px] font-[700] ${lt?"bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]":"gold-ring bg-[#14141f]"}`}>
                           {r.name.split(" ").map(n=>n[0]).join("").slice(0,2)}
                         </div>
                       )}
-                      <div><div className="font-[610]">{r.name}</div><div className={`text-[12.5px] ${lt?"text-[#8a8278]":"text-[#a9aebd]"}`}>{r.designation} | {r.company}</div></div>
+                      <div><div className="font-[610]">{r.name}</div><div className={`text-[12.5px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{r.designation} | {r.company}</div></div>
                     </div>
-                    <div className={`text-[11.7px] mt-3 ${lt?"text-[#a0782e]":"text-[#dec283]"}`}>{r.relationship[lang]} | {r.date}</div>
+                    <div className={`text-[11.7px] mt-3 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{r.relationship[lang]} | {r.date}</div>
                     <div className="text-[14.3px] leading-relaxed mt-3">"{r.text[lang]}"</div>
                     <div className="flex items-center justify-between mt-4 text-[12.4px]">
-                      <div className="flex gap-[3px] text-[#f1ce7b]">{Array.from({length:r.rating}).map((_,i)=><Star key={i} size={13} fill="#f1ce7b"/>)}</div>
-                      <a href={r.linkedin} target="_blank" rel="noreferrer" className={`flex items-center gap-1 ${lt?"text-[#a0782e]":"text-[#e6c573]"}`}>{t("Verify","যাচাই",lang)} <ArrowUpRight size={13}/></a>
+                      <div className="flex gap-[3px] text-[var(--accent)]">{Array.from({length:r.rating}).map((_,i)=><Star key={i} size={13} fill="#f1ce7b"/>)}</div>
+                      <a href={r.linkedin} target="_blank" rel="noreferrer" className={`flex items-center gap-1 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("Verify","যাচাই",lang)} <ArrowUpRight size={13}/></a>
                     </div>
                   </div>
                 </div>
@@ -1063,11 +1166,17 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
     const cleanMessage = sanitize(form.message)
     const timestamp = new Date().toISOString()
 
-    // Store to local admin inbox
-    addMessage({
+    // Store in the admin inbox. `addMessage` now writes to Supabase through the
+    // append-only RPC, so this is the source of truth (it used to be state-only).
+    const saved = await addMessage({
       name: cleanName, email: cleanEmail,
       phone: cleanPhone, message: cleanMessage,
     })
+    if (!saved.ok) {
+      toast.error(t("Could not save your message. Please try again.", "মেসেজ সেভ করা যায়নি। আবার চেষ্টা করুন।", lang))
+      setSending(false)
+      return
+    }
 
     // Auto-save lead to Contacts CRM
     const exists = contacts.some((c) => c.email.toLowerCase() === cleanEmail.toLowerCase())
@@ -1097,30 +1206,6 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
     }
     await updateContacts(nextContacts)
 
-    // Store to Supabase Database via portfolio_content
-    const { data } = await supabase.from('portfolio_content').select('value').eq('key', 'messages').single()
-    const existing = data?.value || []
-    const newMsg = {
-      id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      name: cleanName,
-      email: cleanEmail,
-      phone: cleanPhone,
-      message: cleanMessage,
-      date: timestamp,
-      read: false
-    }
-    const supaResult = await supabase.rpc('upsert_portfolio_content', {
-      p_key: 'messages',
-      p_value: [newMsg, ...existing]
-    })
-
-    if (supaResult.error) {
-      console.error('Supabase insert error:', supaResult.error)
-      toast.error(t("Database connection error. Please try again.", "ডাটাবেজ সংযোগ ত্রুটি। দয়া করে আবার চেষ্টা করুন।", lang))
-      setSending(false)
-      return
-    }
-
     // Success UI Feedback immediately!
     toast.success(t("Message sent successfully!", "মেসেজ সফলভাবে পাঠানো হয়েছে!", lang))
     setSent(true)
@@ -1132,7 +1217,12 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
     const emailCfg = {
       resendApiKey: emailSettings.resendApiKey || hireMe.resendApiKey || undefined,
       emailFrom: emailSettings.fromEmail || hireMe.emailFrom || undefined,
-      emailTo: emailSettings.adminEmail || hireMe.emailTo || undefined
+      emailTo: emailSettings.adminEmail || hireMe.emailTo || undefined,
+      // These were editable in the admin panel but never used before.
+      fromName: emailSettings.fromName || undefined,
+      replyTo: emailSettings.replyTo || undefined,
+      footerText: emailSettings.footerText || undefined,
+      signatureHtml: emailSettings.signatureHtml || undefined,
     }
 
     const compileTemplate = (subjectTpl: string, bodyTpl: string, vars: Record<string, string>) => {
@@ -1235,17 +1325,17 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
       }
     })
   }
-  const inputCls = `w-full mt-[6px] px-4 h-[46px] rounded-[12px] outline-none cursor-text ${lt?"bg-[#f5f3ee] border border-[#e5e0d4] focus:border-[#dbc897] text-[#1a1a1f] caret-amber-600":"bg-black/22 border border-white/[0.11] focus:border-yellow-500/40 text-[#e8e9ef] caret-[#e7b84b]"}`
+  const inputCls = `w-full mt-[6px] px-4 h-[46px] rounded-[12px] outline-none cursor-text ${lt?"bg-[var(--surface-2)] border border-[var(--line)] focus:border-[var(--line)] text-[var(--ink)] caret-amber-600":"bg-[var(--surface)] border border-[var(--line)] focus:border-yellow-500/40 text-[var(--ink)] caret-[#e7b84b]"}`
   return (
     <PageShell bg={bgMap["/contact"]} lang={lang} setLang={setLang} title={t("Contact","যোগাযোগ",lang)} subtitle={t("Get in Touch | Hire Me | Send a Message","যোগাযোগ করুন | নিয়োগ | মেসেজ পাঠান",lang)}>
-      <div className="max-w-6xl mx-auto px-5 md:px-8 mt-8">
+      <div className="max-w-6xl mx-auto px-4 sm:px-5 md:px-8 mt-8">
 
         {/* Social & Quick Contact - Category-wise Animated Grid */}
         <div className="mb-10">
           <div className="flex items-center gap-3 mb-6">
-            <div className="h-[1px] flex-1 bg-white/[0.08]"/>
-            <div className={`text-[12px] font-mono tracking-widest ${lt?"text-[#a0782e]":"text-[#e7c879]"}`}>{t("CONNECT WITH ME","আমার সাথে সংযোগ করুন",lang)}</div>
-            <div className="h-[1px] flex-1 bg-white/[0.08]"/>
+            <div className="h-[1px] flex-1 bg-[var(--surface-2)]"/>
+            <div className={`text-[12px] font-mono tracking-widest ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("CONNECT WITH ME","আমার সাথে সংযোগ করুন",lang)}</div>
+            <div className="h-[1px] flex-1 bg-[var(--surface-2)]"/>
           </div>
 
           {/* Category-wise social links — fast hover, lightweight */}
@@ -1269,9 +1359,9 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
                   return (
                     <div key={cat.key}>
                       <div className="flex items-center gap-2 mb-3">
-                        <Icon size={13} className={lt ? "text-[#a0782e]" : "text-[#e7b84b]"}/>
-                        <span className={`text-[11.5px] font-[620] tracking-wide uppercase ${lt ? "text-[#7a6f5a]" : "text-[#9aa0ad]"}`}>{catLabel(cat)}</span>
-                        <div className={`flex-1 h-[1px] ${lt ? "bg-[#e5e0d4]/60" : "bg-white/[0.05]"}`}/>
+                        <Icon size={13} className={lt ? "text-[var(--accent)]" : "text-[var(--accent)]"}/>
+                        <span className={`text-[11.5px] font-[620] tracking-wide uppercase ${lt ? "text-[var(--muted)]" : "text-[var(--muted)]"}`}>{catLabel(cat)}</span>
+                        <div className={`flex-1 h-[1px] ${lt ? "bg-[var(--line)]/60" : "bg-[var(--surface-2)]"}`}/>
                       </div>
                       <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-3">
                         {items.map((s, idx) => (
@@ -1287,15 +1377,15 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
                             whileHover={{ y: -6, scale: 1.08, rotate: Math.sin(idx) * 2 }}
                             whileTap={{ scale: 0.96 }}
                             title={`${s.name}: ${s.handle}`}
-                            className={`group relative flex flex-col items-center justify-center gap-1.5 py-4 px-2 rounded-[16px] cursor-pointer transition-[border-color] duration-200 ${lt?"bg-white border border-[#e5e0d4] hover:border-[#dbc897]":"glass hover:border-yellow-500/30"}`}
+                            className={`group relative flex flex-col items-center justify-center gap-1.5 py-4 px-2 rounded-[16px] cursor-pointer transition-[border-color] duration-200 ${lt?"bg-white border border-[var(--line)] hover:border-[var(--line)]":"glass hover:border-yellow-500/30"}`}
                           >
                             <div
-                              className={`w-11 h-11 rounded-full flex items-center justify-center transition-transform duration-200 group-hover:scale-110 overflow-hidden ${lt?"bg-[#f0e6cf]":"bg-white/[0.06]"}`}
+                              className={`w-11 h-11 rounded-full flex items-center justify-center transition-transform duration-200 group-hover:scale-110 overflow-hidden ${lt?"bg-[var(--surface-2)]":"bg-[var(--surface-2)]"}`}
                               style={{color: s.color || "#e7b84b"}}
                             >
                               <SocialIcon name={s.name} size={20} customLogo={s.customLogo}/>
                             </div>
-                            <div className={`text-[10.5px] font-[600] tracking-wide text-center ${lt?"text-[#5a5449] group-hover:text-[#8a6b2b]":"text-[#c8cad4] group-hover:text-white"}`}>{s.name}</div>
+                            <div className={`text-[10.5px] font-[600] tracking-wide text-center ${lt?"text-[var(--muted)] group-hover:text-[var(--accent)]":"text-[var(--muted)] group-hover:text-white"}`}>{s.name}</div>
                           </motion.a>
                         ))}
                       </div>
@@ -1309,20 +1399,20 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
           {(profile.email || profile.phone) && (
             <div className={`grid gap-4 mt-5 ${profile.email && profile.phone ? "sm:grid-cols-2" : "sm:grid-cols-1"}`}>
               {profile.email && profile.email.trim() && (
-                <a href={`mailto:${profile.email}`} className={`flex items-center gap-3 px-5 py-4 rounded-[16px] transition hover:scale-[1.01] ${lt?"bg-white border border-[#e5e0d4]":"glass"}`}>
-                  <div className={`w-10 h-10 rounded-full flex items-center justify-center ${lt?"bg-[#f0e6cf] text-[#8a6b2b]":"bg-yellow-500/10 text-[#f0cf89]"}`}><Mail size={18}/></div>
+                <a href={`mailto:${profile.email}`} className={`flex items-center gap-3 px-5 py-4 rounded-[16px] transition hover:scale-[1.01] ${lt?"bg-white border border-[var(--line)]":"glass"}`}>
+                  <div className={`w-10 h-10 rounded-full flex items-center justify-center ${lt?"bg-[var(--surface-2)] text-[var(--accent)]":"bg-yellow-500/10 text-[var(--accent)]"}`}><Mail size={18}/></div>
                   <div>
-                    <div className={`text-[11px] ${lt?"text-[#8a8278]":"text-[#9aa0ad]"}`}>{t("Send an Email","ইমেইল পাঠান",lang)}</div>
-                    <div className="text-[13.5px] font-[550]">{profile.email}</div>
+                    <div className={`text-[11px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Send an Email","ইমেইল পাঠান",lang)}</div>
+                    <div className="text-[13.5px] font-[550] break-anywhere">{profile.email}</div>
                   </div>
                 </a>
               )}
               {profile.phone && profile.phone.trim() && (
-                <a href={`tel:${profile.phone}`} className={`flex items-center gap-3 px-5 py-4 rounded-[16px] transition hover:scale-[1.01] ${lt?"bg-white border border-[#e5e0d4]":"glass"}`}>
-                  <div className={`w-10 h-10 rounded-full flex items-center justify-center ${lt?"bg-[#f0e6cf] text-[#8a6b2b]":"bg-yellow-500/10 text-[#f0cf89]"}`}><Phone size={18}/></div>
+                <a href={`tel:${profile.phone}`} className={`flex items-center gap-3 px-5 py-4 rounded-[16px] transition hover:scale-[1.01] ${lt?"bg-white border border-[var(--line)]":"glass"}`}>
+                  <div className={`w-10 h-10 rounded-full flex items-center justify-center ${lt?"bg-[var(--surface-2)] text-[var(--accent)]":"bg-yellow-500/10 text-[var(--accent)]"}`}><Phone size={18}/></div>
                   <div>
-                    <div className={`text-[11px] ${lt?"text-[#8a8278]":"text-[#9aa0ad]"}`}>{t("Call Now","কল করুন",lang)}</div>
-                    <div className="text-[13.5px] font-[550]">{profile.phone}</div>
+                    <div className={`text-[11px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Call Now","কল করুন",lang)}</div>
+                    <div className="text-[13.5px] font-[550] break-anywhere">{profile.phone}</div>
                   </div>
                 </a>
               )}
@@ -1336,72 +1426,86 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
           <div className="space-y-6">
             <MagicCard>
               <div className="flex items-center gap-3 mb-4">
-                <span className="relative flex h-3 w-3"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#5bd07a] opacity-75"></span><span className="relative inline-flex rounded-full h-3 w-3 bg-[#5bd07a]"></span></span>
-                <div className="text-[15.7px] font-[610] text-[#5cc776]">{hireMe.status[lang]}</div>
+                <span className="relative flex h-3 w-3">
+                  <span className={`animate-ping absolute inline-flex h-full w-full rounded-full ${hireMe.available === false ? "bg-[#b9a06a]" : "bg-[#3f9d5a]"} opacity-75`}></span>
+                  <span className={`relative inline-flex rounded-full h-3 w-3 ${hireMe.available === false ? "bg-[#b9a06a]" : "bg-[#3f9d5a]"}`}></span>
+                </span>
+                <div className={`text-[15.7px] font-[610] ${hireMe.available === false ? "text-[#8a7a52]" : "text-[#3f9d5a]"}`}>
+                  {hireMe.available === false ? t("Currently unavailable", "এই মুহূর্তে অনুপলব্ধ", lang) : hireMe.status[lang]}
+                </div>
               </div>
-              <div className={`grid sm:grid-cols-2 gap-4 text-[13.4px] ${lt?"text-[#5a5449]":"text-[#c2c6d3]"}`}>
-                <div><div className={lt?"text-[#8a8278]":"text-[#8e93a2]"}>{t("Work Type","কাজের ধরন",lang)}</div><div className="mt-1">{hireMe.workType.join(" | ")}</div></div>
-                <div><div className={lt?"text-[#8a8278]":"text-[#8e93a2]"}>{t("Mode","মোড",lang)}</div><div className="mt-1">{hireMe.workMode.join(" | ")}</div></div>
-                <div><div className={lt?"text-[#8a8278]":"text-[#8e93a2]"}>{t("Notice","নোটিশ",lang)}</div><div className="mt-1">{hireMe.notice[lang]}</div></div>
-                <div><div className={lt?"text-[#8a8278]":"text-[#8e93a2]"}>{t("Timezone","টাইমজোন",lang)}</div><div className="mt-1">{hireMe.timezone}</div></div>
+              <div className={`grid sm:grid-cols-2 gap-4 text-[13.4px] ${lt?"text-[var(--muted)]":"text-[#c2c6d3]"}`}>
+                {hireMe.workType?.length ? <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Work Type","কাজের ধরন",lang)}</div><div className="mt-1">{hireMe.workType.join(" | ")}</div></div> : null}
+                {hireMe.workMode?.length ? <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Mode","মোড",lang)}</div><div className="mt-1">{hireMe.workMode.join(" | ")}</div></div> : null}
+                {hireMe.notice?.[lang] ? <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Notice","নোটিশ",lang)}</div><div className="mt-1">{hireMe.notice[lang]}</div></div> : null}
+                {hireMe.timezone ? <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Timezone","টাইমজোন",lang)}</div><div className="mt-1">{hireMe.timezone}</div></div> : null}
+                {hireMe.hours ? <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Working Hours","কাজের সময়",lang)}</div><div className="mt-1">{hireMe.hours}</div></div> : null}
+                {hireMe.salary?.show && hireMe.salary?.range ? <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Expected Salary","প্রত্যাশিত বেতন",lang)}</div><div className="mt-1">{hireMe.salary.range}</div></div> : null}
               </div>
               <div className="flex flex-wrap gap-2 mt-5">
-                {hireMe.stack.map(s=><span key={s} className={`text-[11.7px] px-[10px] py-[5px] rounded-full ${lt?"bg-[#f0e6cf] text-[#6b5328] border border-[#dbc897]":"bg-white/[.05] border border-white/[.08] text-[#e3c57b]"}`}>{s}</span>)}
+                {hireMe.stack.map(s=><span key={s} className={`text-[11.7px] px-[10px] py-[5px] rounded-full ${lt?"bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]":"bg-white/[.05] border border-white/[.08] text-[var(--accent)]"}`}>{s}</span>)}
               </div>
             </MagicCard>
             <SectionWrapper enabled={sectionVisibility.services} data={services}>
               <div className="grid md:grid-cols-2 gap-4">
                 {services.map(sv=>(
                   <MagicCard key={sv.title.en}>
-                    <div className={`text-[12px] font-mono ${lt?"text-[#a0782e]":"text-[#dec180]"}`}>{sv.time}</div>
+                    <div className={`text-[12px] font-mono ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{sv.time}</div>
                     <div className="text-[16px] font-[650] mt-1">{sv.title[lang]}</div>
-                    <div className={`text-[13px] mt-2 ${lt?"text-[#7a7366]":"text-[#aeb3c0]"}`}>{sv.desc[lang]}</div>
-                    <div className={`mt-3 text-[13px] ${lt?"text-[#a0782e]":"text-[#e7c979]"}`}>{sv.price}</div>
+                    <div className={`text-[13px] mt-2 ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{sv.desc[lang]}</div>
+                    <div className={`mt-3 text-[13px] ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{sv.price}</div>
                   </MagicCard>
                 ))}
               </div>
             </SectionWrapper>
             <MagicCard>
-              <div className={`text-[12px] font-mono mb-3 ${lt?"text-[#a0782e]":"text-[#e5c371]"}`}>{t("QUICK ACTIONS","দ্রুত যোগাযোগ",lang)}</div>
+              <div className={`text-[12px] font-mono mb-3 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("QUICK ACTIONS","দ্রুত যোগাযোগ",lang)}</div>
               <div className="space-y-3 text-[14px]">
-                <a href={hireMe.calendly} target="_blank" rel="noreferrer" className="flex items-center justify-between w-full px-4 py-[12px] rounded-[13px] bg-[#e7b84b] text-[#19151d] font-[630]"><span className="flex items-center gap-2"><Calendar size={16}/> {t("Schedule a Call","কল শিডিউল করুন",lang)}</span><ArrowUpRight size={16}/></a>
-                <a href={`https://wa.me/${hireMe.whatsapp}`} target="_blank" rel="noreferrer" className={`flex items-center justify-between w-full px-4 py-[12px] rounded-[13px] ${lt?"bg-white border border-[#e5e0d4]":"glass"}`}>{t("WhatsApp Now","হোয়াটসঅ্যাপ করুন",lang)} <ArrowUpRight size={16}/></a>
+                {hireMe.calendly ? (
+                  <a href={hireMe.calendly} target="_blank" rel="noreferrer" className="flex items-center justify-between w-full px-4 py-[12px] rounded-[13px] bg-[var(--ink)] text-[var(--ink)] font-[630]"><span className="flex items-center gap-2"><Calendar size={16}/> {t("Schedule a Call","কল শিডিউল করুন",lang)}</span><ArrowUpRight size={16}/></a>
+                ) : null}
+                {hireMe.whatsapp ? (
+                  <a href={`https://wa.me/${String(hireMe.whatsapp).replace(/[^0-9]/g, "")}`} target="_blank" rel="noreferrer" className={`flex items-center justify-between w-full px-4 py-[12px] rounded-[13px] ${lt?"bg-white border border-[var(--line)]":"glass"}`}><span className="flex items-center gap-2"><MessageCircle size={16}/> {t("WhatsApp Now","হোয়াটসঅ্যাপ করুন",lang)}</span> <ArrowUpRight size={16}/></a>
+                ) : null}
+                {!hireMe.calendly && !hireMe.whatsapp && (
+                  <a href={`mailto:${profile.email}`} className={`flex items-center justify-between w-full px-4 py-[12px] rounded-[13px] ${lt?"bg-white border border-[var(--line)]":"glass"}`}>{t("Email Me","ইমেইল করুন",lang)} <ArrowUpRight size={16}/></a>
+                )}
               </div>
             </MagicCard>
           </div>
           {/* Right: Message Form */}
           <div>
             <MagicCard>
-              <div className={`text-[12px] font-mono mb-5 ${lt?"text-[#a0782e]":"text-[#e5c371]"}`}>{t("SEND A MESSAGE","মেসেজ পাঠান",lang)}</div>
+              <div className={`text-[12px] font-mono mb-5 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("SEND A MESSAGE","মেসেজ পাঠান",lang)}</div>
               {rateLimited ? (
                 <div className="py-10 text-center">
-                  <div className="text-[22px] font-[700] text-[#f29696]">{t("Too many messages","অনেক বেশি মেসেজ",lang)}</div>
-                  <div className={`mt-2 text-[14px] ${lt?"text-[#7a7366]":"text-[#b4b8c5]"}`}>{t("You can send up to 5 messages per hour. Please try later.","ঘণ্টায় সর্বোচ্চ ৫টি মেসেজ পাঠানো যায়। পরে চেষ্টা করুন।",lang)}</div>
+                  <div className="text-[22px] font-[700] text-[#b45454]">{t("Too many messages","অনেক বেশি মেসেজ",lang)}</div>
+                  <div className={`mt-2 text-[14px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("You can send up to 5 messages per hour. Please try later.","ঘণ্টায় সর্বোচ্চ ৫টি মেসেজ পাঠানো যায়। পরে চেষ্টা করুন।",lang)}</div>
                 </div>
               ) : !sent ? (
                 <form onSubmit={e=>{ e.preventDefault(); submit() }} className="space-y-4">
                   <div>
-                    <label className={`text-[12px] ${lt?"text-[#8a8278]":"text-[#a7acb9]"}`}>{t("Full Name","সম্পূর্ণ নাম",lang)} *</label>
+                    <label className={`text-[12px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Full Name","সম্পূর্ণ নাম",lang)} *</label>
                     <input required value={form.name} onChange={e=>handleChange("name",e.target.value)} className={inputCls} placeholder={t("Your full name","আপনার সম্পূর্ণ নাম",lang)} />
                   </div>
                   <div className="grid sm:grid-cols-2 gap-4">
                     <div>
-                      <label className={`text-[12px] ${lt?"text-[#8a8278]":"text-[#a7acb9]"}`}>{t("Email","ইমেইল",lang)} *</label>
+                      <label className={`text-[12px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Email","ইমেইল",lang)} *</label>
                       <input type="email" required value={form.email} onChange={e=>handleChange("email",e.target.value)} className={inputCls} placeholder={t("your@email.com","আপনার@ইমেইল.কম",lang)} />
                     </div>
                     <div>
-                      <label className={`text-[12px] ${lt?"text-[#8a8278]":"text-[#a7acb9]"}`}>{t("Phone Number","ফোন নম্বর",lang)}</label>
+                      <label className={`text-[12px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Phone Number","ফোন নম্বর",lang)}</label>
                       <input type="tel" value={form.phone} onChange={e=>handleChange("phone",e.target.value)} className={inputCls} placeholder="+880 1X XXX XXXXX" />
                     </div>
                   </div>
                   <div>
-                    <label className={`text-[12px] ${lt?"text-[#8a8278]":"text-[#a7acb9]"}`}>{t("Subject","বিষয়",lang)} *</label>
+                    <label className={`text-[12px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Subject","বিষয়",lang)} *</label>
                     <input required value={form.subject} onChange={e=>handleChange("subject",e.target.value)} className={inputCls} placeholder={t("Subject of your message","আপনার মেসেজের বিষয়",lang)} />
                   </div>
                   <div>
-                    <label className={`text-[12px] ${lt?"text-[#8a8278]":"text-[#a7acb9]"}`}>{t("Message","মেসেজ",lang)} *</label>
+                    <label className={`text-[12px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("Message","মেসেজ",lang)} *</label>
                     <textarea required rows={5} value={form.message} onChange={e=>handleChange("message",e.target.value)}
-                      className={`w-full mt-[6px] px-4 py-3 rounded-[12px] outline-none cursor-text ${lt?"bg-[#f5f3ee] border border-[#e5e0d4] focus:border-[#dbc897] text-[#1a1a1f] caret-amber-600":"bg-black/22 border border-white/[0.11] focus:border-yellow-500/40 text-[#e8e9ef] caret-[#e7b84b]"}`}
+                      className={`w-full mt-[6px] px-4 py-3 rounded-[12px] outline-none cursor-text ${lt?"bg-[var(--surface-2)] border border-[var(--line)] focus:border-[var(--line)] text-[var(--ink)] caret-amber-600":"bg-[var(--surface)] border border-[var(--line)] focus:border-yellow-500/40 text-[var(--ink)] caret-[#e7b84b]"}`}
                       placeholder={t("Write your message here...","আপনার মেসেজ লিখুন...",lang)} />
                   </div>
                   <ShimmerButton className="w-full justify-center" onClick={undefined}>{sending ? <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin"/> : <Send size={15}/>} {sending ? t("Sending...","পাঠানো হচ্ছে...",lang) : t("Send Message","মেসেজ পাঠান",lang)}</ShimmerButton>
@@ -1409,8 +1513,8 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
               ) : (
                 <div className="py-10 text-center">
                   <div className="text-[24px] font-[700] gold-text">{t("Message sent!","মেসেজ পাঠানো হয়েছে!",lang)}</div>
-                  <div className={`mt-2 text-[14px] ${lt?"text-[#7a7366]":"text-[#b4b8c5]"}`}>{t("I usually reply within 6-12 hours.","সাধারণত ৬-১২ ঘণ্টার মধ্যে উত্তর দিই।",lang)}</div>
-                  <button onClick={()=>{setSent(false);setForm({name:"",email:"",phone:"",subject:"",message:""})}} className={`mt-5 px-5 py-2 rounded-full text-[13px] ${lt?"bg-[#f0e6cf] text-[#6b5328] border border-[#dbc897]":"glass text-[#f0cf89]"}`}>{t("Send another","আরেকটি পাঠান",lang)}</button>
+                  <div className={`mt-2 text-[14px] ${lt?"text-[var(--muted)]":"text-[var(--muted)]"}`}>{t("I usually reply within 6-12 hours.","সাধারণত ৬-১২ ঘণ্টার মধ্যে উত্তর দিই।",lang)}</div>
+                  <button onClick={()=>{setSent(false);setForm({name:"",email:"",phone:"",subject:"",message:""})}} className={`mt-5 px-5 py-2 rounded-full text-[13px] ${lt?"bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]":"glass text-[var(--accent)]"}`}>{t("Send another","আরেকটি পাঠান",lang)}</button>
                 </div>
               )}
             </MagicCard>
@@ -1464,8 +1568,13 @@ ${services.map(s=>`${s.title.en} — ${s.desc.en} (${s.time})`).join('\n')}
   const blob = new Blob([cvText], {type:'text/plain;charset=utf-8'})
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
-  a.href = url; a.download = 'MD_MUNTASIR_SHIHAB_CV_2026.txt'; a.click()
-  URL.revokeObjectURL(url)
+  a.href = url
+  a.download = 'MD_MUNTASIR_SHIHAB_CV_2026.txt'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  // revoking too early cancels the download in Safari/Firefox
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
 }
 
 function CvPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
@@ -1474,83 +1583,94 @@ function CvPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
   const [showAtsModal, setShowAtsModal] = useState(false)
   useEffect(()=>{ getCvDownloadCount().then(setLiveCount) }, [])
   
-  const handleDownload = async (type: "designed" | "ats" = "designed") => {
-    incCv()
-    // Upstash এ real download count increment করো
-    const newCount = await incrementCvDownload()
-    if(newCount>0) setLiveCount(newCount)
-
-    // 🎉 Confetti celebration on download
-    try {
-      confetti({
-        particleCount: 90, spread: 70, origin: { y: 0.7 },
-        colors: ["#e7b84b", "#f0d78a", "#ffffff", "#22d3ee"],
-        scalar: 0.9,
-      })
-    } catch { /* ignore */ }
-
-    // Centralised tracking (geo + parsed device + Supabase insert) + email
-    let ip = "", country = ""
-    try {
-      const geo = await getGeo()
-      ip = geo.ip; country = geo.country
-    } catch { /* ignore */ }
-
-    trackCvDownload().catch(() => {})
-
-    // Email notification if enabled
-    const runCvEmail = emailSettings.sendCvNotify !== false
-    const emailCfg = {
-      resendApiKey: emailSettings.resendApiKey || hireMe.resendApiKey || undefined,
-      emailFrom: emailSettings.fromEmail || hireMe.emailFrom || undefined,
-      emailTo: emailSettings.adminEmail || hireMe.emailTo || undefined
-    }
-
-    if (runCvEmail) {
-      try {
-        const success = await sendCvDownloadNotification(ip || "Unknown", country || "Unknown", emailCfg)
-        const nextLogs = [...emailLogs]
-        nextLogs.push({
-          id: Math.random().toString(36).slice(2, 11),
-          toEmail: emailCfg.emailTo || "admin",
-          subject: `CV Downloaded: Type ${type} (IP: ${ip || "Unknown"}, Location: ${country || "Unknown"})`,
-          status: success ? "success" : "failed",
-          sentAt: new Date().toISOString(),
-          type: "cv-download",
-          cvIp: ip || "Unknown",
-          cvCountry: country || "Unknown",
-        })
-        await updateEmailLogs(nextLogs)
-      } catch (e) {
-        console.warn("Failed to send CV download email notification:", e)
-      }
-    }
-
+  // BUGFIX: the CV download used to sit behind `await getGeo()` + Resend email
+  // + Upstash counters, so on a slow connection the button felt dead for
+  // several seconds. The file now opens instantly and all tracking runs in the
+  // background.
+  const handleDownload = (type: "designed" | "ats" = "designed") => {
     const pdfUrl = type === "designed" ? profile.cvUrl : profile.atsCvUrl
     if (pdfUrl) {
       const a = document.createElement("a")
       a.href = pdfUrl
       a.target = "_blank"
+      a.rel = "noopener noreferrer"
       a.download = type === "designed" ? "MD_MUNTASIR_SHIHAB_CV.pdf" : "MD_MUNTASIR_SHIHAB_ATS_CV.pdf"
+      document.body.appendChild(a)
       a.click()
+      a.remove()
+    } else if (type === "ats") {
+      setShowAtsModal(true)
     } else {
-      if (type === "ats") {
-        setShowAtsModal(true)
-      } else {
-        generateCV(profile, education, experience, skills, tools, achievements, services)
-      }
+      generateCV(profile, education, experience, skills, tools, achievements, services)
     }
+
+    // ---- everything below is fire-and-forget analytics/notification ----
+    void (async () => {
+      try {
+        incCv()
+        const newCount = await incrementCvDownload()
+        if (newCount > 0) setLiveCount(newCount)
+      } catch { /* counter is best-effort */ }
+
+      try {
+        confetti({
+          particleCount: 90, spread: 70, origin: { y: 0.7 },
+          colors: ["#e7b84b", "#f0d78a", "#ffffff", "#22d3ee"],
+          scalar: 0.9,
+        })
+      } catch { /* ignore */ }
+
+      let ip = "", country = ""
+      try {
+        const geo = await getGeo()
+        ip = geo.ip; country = geo.country
+      } catch { /* ignore */ }
+
+      trackCvDownload().catch(() => {})
+
+      const runCvEmail = emailSettings.sendCvNotify !== false
+      const emailCfg = {
+        resendApiKey: emailSettings.resendApiKey || hireMe.resendApiKey || undefined,
+        emailFrom: emailSettings.fromEmail || hireMe.emailFrom || undefined,
+        emailTo: emailSettings.adminEmail || hireMe.emailTo || undefined,
+        // These were editable in the admin panel but never used before.
+        fromName: emailSettings.fromName || undefined,
+        replyTo: emailSettings.replyTo || undefined,
+        footerText: emailSettings.footerText || undefined,
+        signatureHtml: emailSettings.signatureHtml || undefined,
+      }
+
+      if (runCvEmail) {
+        try {
+          const success = await sendCvDownloadNotification(ip || "Unknown", country || "Unknown", emailCfg)
+          const nextLogs = [...emailLogs]
+          nextLogs.push({
+            id: Math.random().toString(36).slice(2, 11),
+            toEmail: emailCfg.emailTo || "admin",
+            subject: `CV Downloaded: Type ${type} (IP: ${ip || "Unknown"}, Location: ${country || "Unknown"})`,
+            status: success ? "success" : "failed",
+            sentAt: new Date().toISOString(),
+            type: "cv-download",
+            cvIp: ip || "Unknown",
+            cvCountry: country || "Unknown",
+          })
+          await updateEmailLogs(nextLogs)
+        } catch (e) {
+          console.warn("Failed to send CV download email notification:", e)
+        }
+      }
+    })()
   }
-  
+
   // Live count থাকলে সেটা দেখাও, না হলে local count
   const count = liveCount ?? cvCount
   return (
     <PageShell bg={bgMap["/cv"]} lang={lang} setLang={setLang} title={t("CV / Resume","সিভি / রেজুমে",lang)} subtitle="PDF">
-      <div className="max-w-5xl mx-auto px-5 md:px-8 mt-8 grid lg:grid-cols-[1.18fr_.82fr] gap-7">
+      <div className="max-w-5xl mx-auto px-4 sm:px-5 md:px-8 mt-8 grid lg:grid-cols-[1.18fr_.82fr] gap-7">
         <MagicCard>
           <div className="text-[20px] font-[700]">{profile.name[lang]} — CV 2026</div>
           <div className={`text-[13.3px] mt-1`}>{profile.title[lang]}</div>
-          {count>0 && <div className="text-[12px] text-[#e7c979] font-mono mt-2">{count} {t("downloaded","বার ডাউনলোড হয়েছে",lang)}</div>}
+          {count>0 && <div className="text-[12px] text-[var(--accent)] font-mono mt-2">{count} {t("downloaded","বার ডাউনলোড হয়েছে",lang)}</div>}
           <div className="mt-6 grid sm:grid-cols-2 gap-3 text-[13.4px]">
             <div>• {t("B.Sc. Statistics — Khulna University","বি.এস.সি. পরিসংখ্যান — খুলনা বিশ্ববিদ্যালয়",lang)}</div>
             <div>• {t("Graphic & Brand Identity Designer","গ্রাফিক ও ব্র্যান্ড ডিজাইনার",lang)}</div>
@@ -1559,21 +1679,23 @@ function CvPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
           </div>
           <div className="flex flex-wrap gap-3 mt-6">
             <ShimmerButton onClick={() => handleDownload("designed")}>{t("Download CV","CV ডাউনলোড",lang)}</ShimmerButton>
-            <button onClick={() => handleDownload("ats")} className="px-4 h-10 rounded-full glass text-[13.4px] transition hover:bg-white/5">{t("Download ATS CV","ATS সিভি ডাউনলোড",lang)}</button>
-            <button onClick={() => setShowAtsModal(true)} className="px-4 h-10 rounded-full text-[13.4px] border border-white/10 hover:border-white/20 hover:bg-white/5 transition text-[#ccd0dc]">{t("Preview Live ATS CV","ATS লাইভ প্রিভিউ",lang)}</button>
+            <button onClick={() => handleDownload("ats")} className="px-4 h-10 rounded-full glass text-[13.4px] transition hover:bg-[var(--surface-2)]">{t("Download ATS CV","ATS সিভি ডাউনলোড",lang)}</button>
+            <button onClick={() => setShowAtsModal(true)} className="px-4 h-10 rounded-full text-[13.4px] border border-[var(--line)] hover:border-[var(--line-strong)] hover:bg-[var(--surface-2)] transition text-[var(--muted)]">{t("Preview Live ATS CV","ATS লাইভ প্রিভিউ",lang)}</button>
           </div>
         </MagicCard>
         <MagicCard>
-          <div className="text-[12px] font-mono text-[#e5c371]">{t("SKILLS SNAPSHOT","দক্ষতার সংক্ষিপ্তসার",lang)}</div>
+          <div className="text-[12px] font-mono text-[var(--accent)]">{t("SKILLS SNAPSHOT","দক্ষতার সংক্ষিপ্তসার",lang)}</div>
           <div className="flex flex-wrap gap-[8px] mt-3 text-[12px]">
-            {tools.slice(0,10).map(tl=><span key={tl} className="px-[10px] py-[5px] rounded-full bg-white/[0.045] border border-white/[0.08] text-[#d2c28a]">{tl}</span>)}
+            {tools.slice(0,10).map(tl=><span key={tl} className="px-[10px] py-[5px] rounded-full bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]">{tl}</span>)}
           </div>
           <div className="mt-5 text-[13px]">{t("Email","ইমেইল",lang)}: {profile.email}<br/>{profile.location[lang]}</div>
         </MagicCard>
       </div>
 
       {showAtsModal && (
-        <AtsCvModal onClose={() => setShowAtsModal(false)} initialLang={lang} />
+        <Suspense fallback={null}>
+          <AtsCvModal onClose={() => setShowAtsModal(false)} initialLang={lang} />
+        </Suspense>
       )}
     </PageShell>
   )
@@ -1583,7 +1705,7 @@ function CvPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
 function NotFoundPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
   return (
     <PageShell bg="starGlow" lang={lang} setLang={setLang} title={t("404 — Page Not Found","৪০৪ — পেজ পাওয়া যায়নি",lang)}>
-      <div className="max-w-3xl mx-auto px-5 md:px-8 mt-10 text-center">
+      <div className="max-w-3xl mx-auto px-4 sm:px-5 md:px-8 mt-10 text-center">
         <div className="text-[16px]">{t("The page you are looking for does not exist.","আপনি যে পেজটি খুঁজছেন তা বিদ্যমান নেই।",lang)}</div>
         <div className="mt-6"><Link to="/"><ShimmerButton>{t("Back Home","হোমে ফিরুন",lang)}</ShimmerButton></Link></div>
       </div>
@@ -1598,35 +1720,33 @@ const ADMIN_MENU: { key: string; to: string; label: string; children?: { key: st
     { key: "profile", to: "/profile", label: "Profile Editor|প্রোফাইল এডিটর" },
     { key: "experience", to: "/experience", label: "Experience|অভিজ্ঞতা" },
     { key: "education", to: "/education", label: "Education|শিক্ষা" },
-    { key: "skills", to: "/skills", label: "Skills|দক্ষতা" },
+    { key: "skills", to: "/skills", label: "Skills & Tools|দক্ষতা ও টুলস" },
     { key: "achievements", to: "/achievements", label: "Achievements|অর্জনসমূহ" },
-    { key: "cv", to: "/cv", label: "CV Manager|সিভি ম্যানেজার" },
+    { key: "cv", to: "/cv", label: "CV Files|সিভি ফাইল" },
   ]},
   { key: "content", to: "/projects", label: "Content|কনটেন্ট", children: [
     { key: "projects", to: "/projects", label: "Projects|প্রজেক্ট" },
     { key: "blog", to: "/blog", label: "Blog|ব্লগ" },
+    { key: "services", to: "/services", label: "Services|সার্ভিস" },
     { key: "recs", to: "/recs", label: "Testimonials|প্রশংসাপত্র" },
   ]},
-  { key: "contact", to: "/contact", label: "Contact|যোগাযোগ", children: [
-    { key: "contact", to: "/contact", label: "Contact & Hire|যোগাযোগ ও নিয়োগ" },
-    { key: "messages", to: "/messages", label: "Messages|মেসেজসমূহ" },
-  ]},
-  { key: "pagesettings", to: "/sections", label: "Page Settings|পেজ সেটিংস", children: [
-    { key: "sections", to: "/sections", label: "Sections|সেকশনসমূহ" },
-    { key: "bg", to: "/bg", label: "Page Backgrounds|পেজ ব্যাকগ্রাউন্ড" },
-    { key: "media", to: "/media", label: "Media Library|মিডিয়া গ্যালারি" },
-  ]},
-  { key: "analytics", to: "/analytics", label: "Analytics|অ্যানালিটিক্স" },
-  { key: "email", to: "/email", label: "Email Manager|ইমেইল ম্যানেজার", children: [
-    { key: "email", to: "/email", label: "Dashboard|ড্যাশবোর্ড" },
-    { key: "email/contacts", to: "/email/contacts", label: "Contacts CRM|কনট্যাক্টস CRM" },
-    { key: "email/compose", to: "/email/compose", label: "Compose|কম্পোজ" },
+  { key: "messages", to: "/messages", label: "Messages|মেসেজসমূহ" },
+  { key: "email", to: "/email/settings", label: "Email|ইমেইল", children: [
+    { key: "email/settings", to: "/email/settings", label: "Settings & API Key|সেটিংস ও API কী" },
     { key: "email/templates", to: "/email/templates", label: "Templates|টেমপ্লেটসমূহ" },
-    { key: "email/logs", to: "/email/logs", label: "Email Logs|ইমেইল লগস" },
-    { key: "email/settings", to: "/email/settings", label: "Email Settings|ইমেইল সেটিংস" },
+    { key: "email/logs", to: "/email/logs", label: "Sent Log|পাঠানো লগ" },
+    { key: "email/contacts", to: "/email/contacts", label: "Contacts CRM|কনট্যাক্টস" },
+    { key: "email/compose", to: "/email/compose", label: "Compose|কম্পোজ" },
   ]},
-  { key: "security", to: "/security", label: "Security|সিকিউরিটি" },
-  { key: "cache", to: "/cache", label: "Cache|ক্যাশ" },
+  { key: "site", to: "/sections", label: "Site|সাইট", children: [
+    { key: "sections", to: "/sections", label: "Page Sections|পেজ সেকশন" },
+    { key: "contact", to: "/contact", label: "Contact & Hire|যোগাযোগ ও নিয়োগ" },
+    { key: "backgrounds", to: "/backgrounds", label: "Page Backgrounds|পেজ ব্যাকগ্রাউন্ড" },
+    { key: "media", to: "/media", label: "Media Library|মিডিয়া গ্যালারি" },
+    { key: "analytics", to: "/analytics", label: "Analytics|অ্যানালিটিক্স" },
+    { key: "security", to: "/security", label: "Security|সিকিউরিটি" },
+    { key: "cache", to: "/cache", label: "Cache|ক্যাশ" },
+  ]},
 ]
 
 function AdminApp({ lang, setLang }:{lang:Lang, setLang:(l:Lang)=>void}){
@@ -1691,12 +1811,19 @@ function AdminApp({ lang, setLang }:{lang:Lang, setLang:(l:Lang)=>void}){
     }
   }, [activeKey])
 
-  if(loading) return (
-    <div className="min-h-screen bg-[#07070b] flex items-center justify-center cursor-default">
-      <div className="text-[#a3a7b4] text-[14px] animate-pulse">{t("Loading...","লোড হচ্ছে...",lang)}</div>
+  const { loading: storeLoading } = useStore()
+
+  const Spinner = (
+    <div className="force-dark min-h-[100dvh] bg-[#07070b] flex items-center justify-center cursor-default">
+      <div className="w-9 h-9 border-2 border-white/15 border-t-[#e7b84b] rounded-full animate-spin" aria-label={t("Loading","লোড হচ্ছে",lang)} />
     </div>
   )
-  if(!user) return <AdminLogin lang={lang} />
+
+  // Auth first: the login form must appear immediately, even when Supabase is
+  // slow (the store only matters once somebody is signed in).
+  if (loading) return Spinner
+  if (!user) return <AdminLogin lang={lang} />
+  if (storeLoading) return Spinner
   if(tfaEnabled && !tfa) return <Admin2FA onVerify={()=>{ setTfa(true); sessionStorage.setItem("rm_admin_2fa","1") }} />
 
   const logout = ()=>{ authLogout() }
@@ -1713,6 +1840,9 @@ function AdminApp({ lang, setLang }:{lang:Lang, setLang:(l:Lang)=>void}){
           <Link key={item.key} to={`/${ADMIN_SLUG}${item.to}`} onClick={onNav}
             className={`flex items-center justify-between px-3 py-[9px] rounded-[10px] hover:bg-white/[0.045] cursor-pointer transition-colors ${isActive ? "bg-white/[0.06] text-[#f4d386]" : ""}`}>
             <span>{label(item.label)}</span>
+            {item.key === "messages" && unreadCount > 0 && (
+              <span className="min-w-[20px] h-[20px] flex items-center justify-center rounded-full bg-[#e7b84b] text-[#1a1410] text-[10.5px] font-[700] px-1.5">{unreadCount > 99 ? "99+" : unreadCount}</span>
+            )}
           </Link>
         ) : (
           <div key={item.key}>
@@ -1751,10 +1881,10 @@ function AdminApp({ lang, setLang }:{lang:Lang, setLang:(l:Lang)=>void}){
   )
 
   return (
-    <div className="min-h-screen bg-[#08080f] text-[#e8e9ef] cursor-default">
+    <div className="force-dark min-h-[100dvh] bg-[#08080f] text-[#e8e9ef] cursor-default">
       <div className="flex">
         {/* Desktop sidebar */}
-        <aside className="w-[270px] hidden lg:block border-r border-white/[0.07] min-h-screen sticky top-0 overflow-y-auto">
+        <aside className="w-[270px] shrink-0 hidden lg:flex lg:flex-col border-r border-white/[0.07] h-[100dvh] sticky top-0 overflow-y-auto no-scrollbar">
           <div className="p-5 border-b border-white/[0.07]"><div className="text-[13px] font-mono text-[#e7c66f]">ADMIN PORTAL</div><div className="text-[11.5px] text-[#8d919e] mt-1">/{ADMIN_SLUG}</div></div>
           <SidebarNav/>
         </aside>
@@ -1762,10 +1892,10 @@ function AdminApp({ lang, setLang }:{lang:Lang, setLang:(l:Lang)=>void}){
         {/* Mobile drawer (BUG-002 fix: admin was inaccessible on mobile) */}
         {menuOpen && (
           <div className="lg:hidden fixed inset-0 z-50 flex">
-            <div className="w-[270px] bg-[#0c0c14] border-r border-white/[0.08] overflow-y-auto" onClick={e=>e.stopPropagation()}>
+            <div className="w-[270px] max-w-[85vw] h-full bg-[#0c0c14] border-r border-white/[0.08] overflow-y-auto overscroll-contain" onClick={e=>e.stopPropagation()}>
               <div className="p-5 border-b border-white/[0.07] flex items-center justify-between">
                 <div className="text-[13px] font-mono text-[#e7c66f]">ADMIN</div>
-                <button onClick={()=>setMenuOpen(false)} className="text-[#9aa0ad]">✕</button>
+                <button onClick={()=>setMenuOpen(false)} aria-label="Close menu" className="w-10 h-10 -mr-1 rounded-[10px] flex items-center justify-center text-[#9aa0ad] hover:bg-white/[0.06] transition"><X size={18}/></button>
               </div>
               <SidebarNav onNav={()=>setMenuOpen(false)}/>
             </div>
@@ -1774,28 +1904,62 @@ function AdminApp({ lang, setLang }:{lang:Lang, setLang:(l:Lang)=>void}){
         )}
 
         <main className="flex-1 min-w-0">
-          <div className="border-b border-white/[0.07] px-5 md:px-8 h-[64px] flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <button onClick={()=>setMenuOpen(true)} aria-label="Open menu" className="lg:hidden w-9 h-9 rounded-[10px] glass flex items-center justify-center cursor-pointer"><Menu size={17}/></button>
-              <div className="text-[14.5px]">{t("Portfolio Admin","পোর্টফোলিও অ্যাডমিন",lang)}</div>
+          <div className="border-b border-white/[0.07] px-3 sm:px-5 md:px-8 min-h-[64px] py-2 flex items-center justify-between gap-2 sm:gap-3 sticky top-0 z-20 bg-[#08080f]/95 backdrop-blur">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              <button onClick={()=>setMenuOpen(true)} aria-label="Open menu" className="lg:hidden w-10 h-10 shrink-0 rounded-[10px] glass flex items-center justify-center cursor-pointer"><Menu size={17}/></button>
+              <div className="text-[14px] sm:text-[14.5px] truncate">{t("Portfolio Admin","পোর্টফোলিও অ্যাডমিন",lang)}</div>
             </div>
-            <div className="flex items-center gap-4">
-              <Link to={`/${ADMIN_SLUG}/messages`} className="relative flex items-center cursor-pointer group">
-                <Bell size={16} className="text-[#8f94a2] group-hover:text-[#e7b84b] transition"/>
+            <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+              <div className="hidden sm:block"><SyncBadge lang={lang}/></div>
+              <Link to={`/${ADMIN_SLUG}/messages`} aria-label={t("Messages","মেসেজ",lang)} className="relative flex items-center justify-center w-10 h-10 sm:w-auto sm:h-auto cursor-pointer group">
+                <Bell size={17} className="text-[#8f94a2] group-hover:text-[#e7b84b] transition"/>
                 {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1.5 min-w-[16px] h-[16px] flex items-center justify-center rounded-full bg-[#e7b84b] text-[#1a1410] text-[9px] font-[700] px-1 leading-none">{unreadCount > 99 ? "99+" : unreadCount}</span>
+                  <span className="absolute top-1 right-1 sm:-top-1 sm:-right-1.5 min-w-[16px] h-[16px] flex items-center justify-center rounded-full bg-[#e7b84b] text-[#1a1410] text-[9px] font-[700] px-1 leading-none">{unreadCount > 99 ? "99+" : unreadCount}</span>
                 )}
               </Link>
-              <div className={`text-[11.5px] flex items-center gap-2 ${tfaEnabled?"text-[#8f94a2]":"text-[#7e8391]"}`}><ShieldCheck size={14}/> {tfaEnabled ? t("2FA Enabled","2FA সক্রিয়",lang) : t("2FA Disabled","2FA নিষ্ক্রিয়",lang)}</div>
+              <div className={`hidden md:flex text-[11.5px] items-center gap-2 ${tfaEnabled?"text-[#8f94a2]":"text-[#7e8391]"}`}><ShieldCheck size={14}/> {tfaEnabled ? t("2FA Enabled","2FA সক্রিয়",lang) : t("2FA Disabled","2FA নিষ্ক্রিয়",lang)}</div>
+              <Link to={`/${ADMIN_SLUG}/security`} className="text-[11px] text-[#d5b96f] hover:underline cursor-pointer px-1">{t("Manage","ম্যানেজ",lang)}</Link>
             </div>
-            <Link to={`/${ADMIN_SLUG}/security`} className="text-[11px] text-[#d5b96f] hover:underline cursor-pointer">{t("Manage","ম্যানেজ",lang)}</Link>
           </div>
-          <div className="p-5 md:p-8">
-            <AdminPanel activeKey={activeKey} lang={lang}/>
+          <div className="p-3 sm:p-5 md:p-8">
+            <Suspense fallback={<PanelFallback />}>
+              <AdminPanel activeKey={activeKey} lang={lang}/>
+            </Suspense>
           </div>
         </main>
       </div>
     </div>
+  )
+}
+
+function SyncBadge({lang}:{lang:Lang}){
+  const { syncState, lastSavedAt } = useStore()
+  const label =
+    syncState === "saving" ? t("Saving…","সেভ হচ্ছে…",lang) :
+    syncState === "local"  ? t("Saved on this device","এই ডিভাইসে সেভ",lang) :
+    syncState === "saved"  ? t("Saved to database","ডাটাবেসে সেভ",lang) :
+                             t("Ready","প্রস্তুত",lang)
+  const tone =
+    syncState === "local" ? "text-[#e3b83f] border-[#e3b83f]/35 bg-[#e3b83f]/8" :
+    syncState === "saved" ? "text-[#79c98e] border-[#79c98e]/30 bg-[#79c98e]/8" :
+                            "text-[#8f94a2] border-white/[0.12]"
+  const dot =
+    syncState === "local" ? "bg-[#e3b83f]" :
+    syncState === "saved" ? "bg-[#79c98e]" : "bg-[#8f94a2] animate-pulse"
+
+  return (
+    <span
+      className={`hidden md:inline-flex items-center gap-1.5 h-6 px-2 rounded-full border text-[10.5px] font-mono ${tone}`}
+      title={
+        syncState === "local"
+          ? t("Supabase is unreachable — changes are stored in this browser and retried automatically.",
+              "Supabase-এ পৌঁছানো যাচ্ছে না — পরিবর্তন এই ব্রাউজারে রাখা আছে, পরে আবার পাঠানো হবে।", lang)
+          : lastSavedAt ? new Date(lastSavedAt).toLocaleTimeString() : ""
+      }
+    >
+      <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
+      {label}
+    </span>
   )
 }
 
@@ -1805,7 +1969,8 @@ function AdminPanel({activeKey, lang}:{activeKey:string, lang:Lang}){
     case "dashboard": return <AdminDash lang={lang}/>
     case "profile": return <ProfileEditor lang={lang}/>
     case "sections": return <SectionsManager lang={lang}/>
-    case "bg": return <PageBackgroundsManager lang={lang}/>
+    case "services": return <ServicesManager lang={lang}/>
+    case "backgrounds": return <PageBackgroundsManager lang={lang}/>
     case "experience": return <ExperienceManager lang={lang}/>
     case "education": return <EducationManager lang={lang}/>
     case "skills": return <SkillsManager lang={lang}/>
@@ -1990,7 +2155,7 @@ function AdminSecurity({lang}:{lang:Lang}){
 
   // ---- Change Credentials state ----
   const { user: authUser, changeCredentials } = useAuth()
-  const currentEmail = authUser?.email || adminSecurity.EMAIL
+  const currentEmail = authUser?.email || "—"
   const maskedEmail = currentEmail.replace(/(.{2})(.*)(@.*)/, "$1***$3")
   const [credForm, setCredForm] = useState({ newEmail: "", currentPass: "", newPass: "", confirmPass: "" })
   const [credBusy, setCredBusy] = useState(false)
@@ -2010,14 +2175,11 @@ function AdminSecurity({lang}:{lang:Lang}){
     })
     setCredBusy(false)
     if (result.success) {
-      setCredSuccess(t("Credentials updated successfully! You may need to log in again.", "তথ্য সফলভাবে আপডেট হয়েছে! আবার লগইন করতে হতে পারে।", lang))
-      // If 2FA was active, disable it since password changed (used as XOR key)
-      if (tfaOn) {
-        await updateAdmin2FA({ enabled: false, encryptedSecret: "" })
-        localStorage.removeItem("rm_admin_2fa_enabled")
-        sessionStorage.removeItem("rm_admin_2fa")
-        setCredSuccess(t("Credentials updated! 2FA has been disabled because the password was changed. Please re-enable it.", "তথ্য আপডেট হয়েছে! পাসওয়ার্ড পরিবর্তনের কারণে 2FA নিষ্ক্রিয় হয়েছে। অনুগ্রহ করে আবার চালু করুন।", lang))
-      }
+      setCredSuccess(
+        credForm.newEmail
+          ? t("Updated. Confirm the change from the email Supabase sends to the new address.", "আপডেট হয়েছে। নতুন ঠিকানায় Supabase-এর পাঠানো ইমেইল থেকে কনফার্ম করুন।", lang)
+          : t("Password updated successfully.", "পাসওয়ার্ড সফলভাবে আপডেট হয়েছে।", lang)
+      )
       setCredForm({ newEmail: "", currentPass: "", newPass: "", confirmPass: "" })
     } else {
       setCredErr(result.error || t("Failed to update.", "আপডেট করতে ব্যর্থ।", lang))
@@ -2048,7 +2210,7 @@ function AdminSecurity({lang}:{lang:Lang}){
     setBusy(true)
     const isValid = await verifyTOTP(setupSecret, code)
     if (isValid) {
-      const encrypted = encryptSecret(setupSecret, adminSecurity.PASSWORD)
+      const encrypted = encryptSecret(setupSecret, ADMIN_2FA_PASSPHRASE)
       await updateAdmin2FA({ enabled: true, encryptedSecret: encrypted })
       localStorage.setItem("rm_admin_2fa_enabled", "1")
       sessionStorage.setItem("rm_admin_2fa", "1")
@@ -2213,68 +2375,177 @@ function AdminSecurity({lang}:{lang:Lang}){
 
 
 function AdminCache({lang}:{lang:Lang}){
-  const [clearing, setClearing] = useState(false)
-  const handleClearCache = () => {
-    setClearing(true)
-    setTimeout(() => {
-      setClearing(false)
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i)
-        if (key && (key.startsWith("portfolio_") || key.includes("cache"))) {
-          localStorage.removeItem(key)
-        }
+  const [entries,setEntries]=useState<{key:string; bytes:number; expiresAt?:number}[]>([])
+  const [clearing,setClearing]=useState(false)
+
+  const readCache=()=>{
+    const list:{key:string; bytes:number; expiresAt?:number}[]=[]
+    try{
+      for(let i=0;i<localStorage.length;i++){
+        const key=localStorage.key(i)
+        if(!key) continue
+        const isCache = key.startsWith("cache:") || key === "rm_contact_hits"
+        if(!isCache) continue
+        const raw=localStorage.getItem(key)||""
+        let expiresAt:number|undefined
+        try{ const parsed=JSON.parse(raw); if(parsed && typeof parsed.expiresAt==="number") expiresAt=parsed.expiresAt }catch{ /* not json */ }
+        list.push({key,bytes:raw.length,expiresAt})
       }
-      alert(lang === "bn" ? "সকল ক্যাশ সফলভাবে মুছে ফেলা হয়েছে!" : "All cache cleared successfully!")
-    }, 800)
+    }catch{ /* private mode */ }
+    list.sort((a,b)=>a.key.localeCompare(b.key))
+    setEntries(list)
   }
+
+  useEffect(()=>{ readCache() },[])
+
+  const handleClearCache=async()=>{
+    setClearing(true)
+    try{
+      // Only the disposable caches: GitHub stats, contact rate-limit hits, etc.
+      // The content mirror (rm_content_v1) and the admin session are never touched.
+      const keys:string[]=[]
+      for(let i=0;i<localStorage.length;i++){
+        const key=localStorage.key(i)
+        if(key && (key.startsWith("cache:") || key==="rm_contact_hits")) keys.push(key)
+      }
+      keys.forEach(k=>localStorage.removeItem(k))
+      readCache()
+      toast.success(t("Cache cleared — content and login are untouched.","ক্যাশ পরিষ্কার হয়েছে — কনটেন্ট ও লগইন অক্ষত আছে।",lang))
+    }finally{
+      setClearing(false)
+    }
+  }
+
+  const totalBytes=entries.reduce((n,e)=>n+e.bytes,0)
+  const mirrorBytes=(()=>{ try{ return (localStorage.getItem("rm_content_v1")||"").length }catch{ return 0 } })()
+
   return (
-    <div className="space-y-5">
-      <div className="text-[24px] font-[720]">{t("Cache Manager","ক্যাশ ম্যানেজার",lang)}</div>
-      <div className="glass rounded-[18px] p-5 space-y-2 text-[12.8px] text-[#b5bac7] font-mono">
-        <div>github:stats → HIT · 42m TTL</div>
-        <div>portfolio:public → HIT · 3m TTL</div>
-        <div>rate:contact:IP → 1/5 used</div>
+    <div className="space-y-5 max-w-2xl">
+      <div>
+        <h2 className="text-[24px] font-[720]">{t("Cache","ক্যাশ",lang)}</h2>
+        <p className="text-[13px] text-[#7e8391] mt-1.5">
+          {t("These are disposable caches (GitHub stats, rate-limit counters). Clearing them never touches your content or your login.",
+             "এগুলো অস্থায়ী ক্যাশ (GitHub স্ট্যাটস, রেট-লিমিট কাউন্টার)। পরিষ্কার করলে আপনার কনটেন্ট বা লগইন মুছবে না।",lang)}
+        </p>
       </div>
-      <button 
+
+      <div className="glass rounded-[16px] p-4">
+        <div className="flex items-center justify-between text-[11.5px] font-mono text-[#8f94a2] pb-3 border-b border-white/[0.06]">
+          <span>{t("KEY","কী",lang)}</span>
+          <span>{entries.length} {t("entries","টি",lang)} · {(totalBytes/1024).toFixed(1)} KB</span>
+        </div>
+        {entries.length===0 ? (
+          <div className="py-6 text-center text-[12.5px] text-[#7e8391]">{t("No cached entries.","কোনো ক্যাশ নেই।",lang)}</div>
+        ) : (
+          <div className="divide-y divide-white/[0.05]">
+            {entries.map(e=>(
+              <div key={e.key} className="flex items-center justify-between gap-3 py-2.5">
+                <div className="min-w-0">
+                  <div className="text-[12px] font-mono text-[#d5d8e0] truncate">{e.key}</div>
+                  <div className="text-[10.5px] text-[#6f7480] font-mono mt-[2px]">
+                    {(e.bytes/1024).toFixed(1)} KB
+                    {e.expiresAt ? ` · ${e.expiresAt>Date.now() ? Math.ceil((e.expiresAt-Date.now())/60000)+"m"+t(" left"," বাকি",lang) : t("expired","মেয়াদোত্তীর্ণ",lang)}` : ""}
+                  </div>
+                </div>
+                <button onClick={()=>{ localStorage.removeItem(e.key); readCache() }}
+                  className="text-[11px] text-[#9aa0ad] hover:text-[#f29696] transition-colors shrink-0">
+                  {t("Remove","মুছুন",lang)}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="glass rounded-[16px] p-4 flex items-center justify-between gap-4">
+        <div>
+          <div className="text-[12.5px] text-[#e8e9ef]">{t("Offline content copy","অফলাইন কনটেন্ট কপি",lang)}</div>
+          <div className="text-[11px] text-[#7e8391] mt-[2px]">
+            {t("Kept on purpose so an edit is never lost. Managed automatically.","এডিট যাতে না হারায় সেজন্য রাখা হয়। অটো ম্যানেজড।",lang)}
+          </div>
+        </div>
+        <div className="text-[11.5px] font-mono text-[#8f94a2]">{(mirrorBytes/1024).toFixed(1)} KB</div>
+      </div>
+
+      <button
         onClick={handleClearCache}
-        disabled={clearing}
-        className="px-5 h-10 rounded-full bg-[#e7b84b] text-[#1a1410] font-[650] text-[13px] cursor-pointer hover:brightness-110 transition disabled:opacity-50 flex items-center gap-1.5"
+        disabled={clearing || entries.length===0}
+        className="px-5 h-10 rounded-full bg-[#e7b84b] text-[#15121a] font-[650] text-[13px] cursor-pointer hover:brightness-110 transition disabled:opacity-50 flex items-center gap-1.5"
       >
         {clearing && <span className="w-3.5 h-3.5 border-2 border-black/40 border-t-black rounded-full animate-spin"/>}
-        {t("Clear All Cache","সব ক্যাশ পরিষ্কার",lang)}
+        {t("Clear cached data","ক্যাশ ডাটা পরিষ্কার করুন",lang)}
       </button>
     </div>
   )
 }
+
 function AdminLogin({lang}:{lang:Lang}){
-  const [username,setUsername]=useState("")
+  const [email,setEmail]=useState("")
   const [pass,setPass]=useState("")
   const [err,setErr]=useState("")
+  const [info,setInfo]=useState("")
   const [busy,setBusy]=useState(false)
-  const { login, isFirebaseConfigured: fbReady } = useAuth()
+  const [showReset,setShowReset]=useState(false)
+  const { login, sendPasswordReset } = useAuth()
+
   const submit=async()=>{
-    setErr(""); setBusy(true)
-    const result = await login(username.trim(), pass)
+    setErr(""); setInfo(""); setBusy(true)
+    const result = await login(email.trim(), pass)
     setBusy(false)
     if(!result.success){ setErr(result.error || "Login failed") }
   }
-  const authBadge = fbReady ? t("Firebase Auth","ফায়ারবেস অথ", "en") : t("Demo Mode","ডেমো মোড", "en")
+
+  const requestReset=async()=>{
+    setErr(""); setInfo(""); setBusy(true)
+    const result = await sendPasswordReset(email.trim() || "mm.xihab@gmail.com")
+    setBusy(false)
+    if (result.success) setInfo(t("Reset link sent — check your inbox.","রিসেট লিংক পাঠানো হয়েছে — ইমেইল দেখুন।",lang))
+    else setErr(result.error || "Could not send the reset link")
+  }
+
+  const field = "w-full px-4 h-[46px] rounded-[10px] bg-black/25 border border-white/[0.12] outline-none focus:border-[#e7b84b]/60 disabled:opacity-50 text-[#e8e9ef] caret-[#e7b84b] cursor-text"
+
   return (
-    <div className="min-h-screen bg-[#07070b] flex items-center justify-center px-5 relative overflow-hidden cursor-default">
+    <div className="force-dark min-h-[100dvh] bg-[#07070b] flex items-center justify-center px-4 sm:px-5 py-10 relative overflow-hidden cursor-default">
       <div className="absolute inset-0 opacity-40" style={{background:"radial-gradient(900px 520px at 50% -10%, rgba(231,184,75,0.10), transparent)"}}/>
-      <div className="relative w-full max-w-[420px] glass-strong rounded-[22px] p-[26px]">
+      <div className="relative w-full max-w-[420px] glass-strong rounded-[16px] p-[26px]">
         <div className="flex items-center justify-between">
-          <div className="text-[12px] font-mono text-[#e5c371]">SECRET ADMIN</div>
-          <div className={`text-[10.5px] px-2 py-[3px] rounded-full ${fbReady?"bg-[#3a5a2a]/40 text-[#8fcf6a] border border-[#5a8a3a]/30":"bg-[#3a3a2a]/40 text-[#d5c46a] border border-[#5a5a3a]/30"}`}>{authBadge}</div>
+          <div className="text-[12px] font-mono text-[#e5c371]">ADMIN PORTAL</div>
+          <div className="text-[10.5px] px-2 py-[3px] rounded-full bg-[#3a5a2a]/40 text-[#8fcf6a] border border-[#5a8a3a]/30">Supabase Auth</div>
         </div>
-        <div className="text-[24px] font-[720] mt-2">Admin Portal Login</div>
-        <div className="text-[11.5px] text-[#7e8391] mt-1">{fbReady ? t("Sign in with Firebase account","ফায়ারবেস অ্যাকাউন্ট দিয়ে লগইন", "en") : t("Demo: muntasir / Shihab@2026","ডেমো: muntasir / Shihab@2026", "en")}</div>
+        <div className="text-[24px] font-[720] mt-2">{t("Admin Login","অ্যাডমিন লগইন",lang)}</div>
+        <div className="text-[11.5px] text-[#7e8391] mt-1">
+          {t("Sign in with your admin email and password.","অ্যাডমিন ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন।",lang)}
+        </div>
+
         <form onSubmit={e=>{e.preventDefault(); submit()}} className="mt-6 space-y-4">
-          <input required type="text" id="admin_username" name="admin_username" autoComplete="username" value={username} onChange={e=>{setUsername(e.target.value);setErr("")}} placeholder="Username" disabled={busy} className="w-full px-4 h-[46px] rounded-[12px] bg-black/25 border border-white/[0.12] outline-none focus:border-yellow-500/40 disabled:opacity-50 text-[#e8e9ef] caret-[#e7b84b] cursor-text"/>
-          <input required type="password" id="admin_password" name="admin_password" autoComplete="current-password" value={pass} onChange={e=>{setPass(e.target.value);setErr("")}} placeholder="Password" disabled={busy} className="w-full px-4 h-[46px] rounded-[12px] bg-black/25 border border-white/[0.12] outline-none focus:border-yellow-500/40 disabled:opacity-50 text-[#e8e9ef] caret-[#e7b84b] cursor-text"/>
+          <input required type="email" id="admin_email" name="admin_email" autoComplete="username"
+            value={email} onChange={e=>{setEmail(e.target.value);setErr("")}}
+            placeholder={t("Email","ইমেইল",lang)} disabled={busy} className={field}/>
+          <input required type="password" id="admin_password" name="admin_password" autoComplete="current-password"
+            value={pass} onChange={e=>{setPass(e.target.value);setErr("")}}
+            placeholder={t("Password","পাসওয়ার্ড",lang)} disabled={busy} className={field}/>
           {err && <div className="text-[12.5px] text-[#f29696] bg-[#2a1414] border border-[#f29696]/20 rounded-[10px] px-3 py-2">{err}</div>}
-          <button type="submit" disabled={busy} className="w-full h-[46px] rounded-[12px] bg-[#e7b84b] text-[#1a1410] font-[650] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer hover:brightness-110 transition">{busy ? <span className="w-4 h-4 border-2 border-[#1a1410]/40 border-t-[#1a1410] rounded-full animate-spin"/> : null}{t("Login","লগইন",lang)}</button>
+          {info && <div className="text-[12.5px] text-[#8fcf6a] bg-[#16240f] border border-[#8fcf6a]/25 rounded-[10px] px-3 py-2">{info}</div>}
+          <button type="submit" disabled={busy} className="w-full h-[46px] rounded-[10px] bg-[#e7b84b] text-[#1a1410] font-[650] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer hover:brightness-110 transition">
+            {busy ? <span className="w-4 h-4 border-2 border-[#1a1410]/40 border-t-[#1a1410] rounded-full animate-spin"/> : null}
+            {t("Login","লগইন",lang)}
+          </button>
         </form>
+
+        <div className="mt-4 text-center">
+          <button type="button" onClick={()=>setShowReset(v=>!v)} className="text-[11.5px] text-[#8f94a2] hover:text-[#e5c371] transition-colors">
+            {t("Forgot password?","পাসওয়ার্ড ভুলে গেছেন?",lang)}
+          </button>
+          {showReset && (
+            <div className="mt-3 text-left">
+              <button type="button" onClick={requestReset} disabled={busy}
+                className="w-full h-[38px] rounded-[10px] border border-white/[0.14] text-[12.5px] text-[#d6d8e0] hover:border-[#e7b84b]/50 disabled:opacity-50 transition-colors">
+                {t("Email me a reset link","রিসেট লিংক ইমেইলে পাঠান",lang)}
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )
@@ -2295,7 +2566,7 @@ function Admin2FA({onVerify}:{onVerify:()=>void}){
       onVerify()
       return
     }
-    const secret = decryptSecret(encryptedSecret, adminSecurity.PASSWORD)
+    const secret = decryptSecret(encryptedSecret, ADMIN_2FA_PASSPHRASE)
     const isValid = await verifyTOTP(secret, code)
     setBusy(false)
     if(isValid){
@@ -2305,7 +2576,7 @@ function Admin2FA({onVerify}:{onVerify:()=>void}){
     }
   }
   return (
-    <div className="min-h-screen bg-[#07070b] flex items-center justify-center px-5 cursor-default">
+    <div className="force-dark min-h-[100dvh] bg-[#07070b] flex items-center justify-center px-4 sm:px-5 py-10 cursor-default">
       <div className="w-full max-w-[420px] glass-strong rounded-[22px] p-[26px] text-center">
         <div className="w-14 h-14 mx-auto rounded-[16px] bg-[#14141f] gold-ring flex items-center justify-center"><Lock size={22} className="text-[#f1cf7a]"/></div>
         <div className="text-[22px] font-[700] mt-4">Two-Factor Authentication</div>
@@ -2323,104 +2594,105 @@ function Admin2FA({onVerify}:{onVerify:()=>void}){
 }
 
 function AdminDash({lang}:{lang:Lang}){
-  const { messages, cvCount, visibility } = useStore()
-  const tfaOn = localStorage.getItem("rm_admin_2fa_enabled") === "1"
+  const { messages, cvCount, projects, services, blogPosts, skills, visibility, admin_2fa } = useStore()
+  const { user } = useAuth()
+  const tfaOn = admin_2fa?.enabled === true || localStorage.getItem("rm_admin_2fa_enabled") === "1"
+  const unread = messages.filter(m=>!m.read).length
+  const hiddenSections = Object.values(visibility).filter(v=>v===false).length
+
+  const stats = [
+    { label: t("Unread messages","অপঠিত মেসেজ",lang), value: unread, to: "/messages" },
+    { label: t("Total messages","মোট মেসেজ",lang), value: messages.length, to: "/messages" },
+    { label: t("CV downloads","CV ডাউনলোড",lang), value: cvCount, to: "/analytics" },
+    { label: t("Projects","প্রজেক্ট",lang), value: projects.length, to: "/projects" },
+  ]
+
+  const shortcuts = [
+    { to: "/profile", en: "Edit profile", bn: "প্রোফাইল এডিট", icon: <UserCheck size={15}/> },
+    { to: "/projects", en: "Projects", bn: "প্রজেক্ট", icon: <Code2 size={15}/> },
+    { to: "/blog", en: "Blog posts", bn: "ব্লগ পোস্ট", icon: <FileText size={15}/> },
+    { to: "/services", en: "Services", bn: "সার্ভিস", icon: <Star size={15}/> },
+    { to: "/email/settings", en: "Email settings", bn: "ইমেইল সেটিংস", icon: <Mail size={15}/> },
+    { to: "/sections", en: "Page sections", bn: "পেজ সেকশন", icon: <Eye size={15}/> },
+  ]
+
   return (
-    <div className="space-y-6">
-      <div className="relative overflow-hidden glass rounded-[20px] p-6 sm:p-8 mb-2">
-        <div className="absolute -top-16 -right-16 w-[200px] h-[200px] rounded-full opacity-30 blur-[60px]" style={{background:"radial-gradient(circle, #e7b84b, transparent)"}}/>
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="text-[22px] md:text-[26px] font-[720] tracking-[-0.015em] text-white">
-              {t("Welcome back, ","স্বাগতম, ",lang)} <span className="gold-text">{profile.firstName}</span>!
-            </div>
-            <div className="text-[13px] text-[#9aa0ad] mt-1.5">
-              {t("Here's what's happening with your portfolio today.","আজ আপনার পোর্টফোলিওর সর্বশেষ অবস্থা এখানে দেওয়া হলো।",lang)}
-            </div>
+    <div className="space-y-5">
+      <div className="glass rounded-[18px] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="text-[21px] font-[700] tracking-[-0.015em] text-white">
+            {t("Welcome back","স্বাগতম",lang)}{user?.email ? `, ${user.email.split("@")[0]}` : ""}
           </div>
-          <div className="flex gap-3">
-             <Link to="/admin/messages" className="shimmer-wrap px-4 py-2.5 rounded-full bg-[#e7b84b] text-[#15121a] font-[650] text-[12.5px] hover:brightness-[1.1] transition-all">{t("View Messages","মেসেজ দেখুন",lang)}</Link>
-             <Link to="/" target="_blank" className="px-4 py-2.5 rounded-full bg-white/[0.05] border border-white/[0.1] text-[#c5c9d5] hover:bg-white/[0.1] hover:text-white font-[600] text-[12.5px] transition-colors">{t("View Site","সাইট দেখুন",lang)}</Link>
+          <div className="text-[12.5px] text-[#9aa0ad] mt-1">
+            {t("Everything you change here goes straight to the database.","এখানে যা বদলাবেন সব সরাসরি ডাটাবেসে যাবে।",lang)}
           </div>
         </div>
+        <div className="flex gap-2.5">
+          <Link to={`/${ADMIN_SLUG}/messages`} className="px-4 h-9 rounded-full bg-[#e7b84b] text-[#15121a] font-[650] text-[12.5px] hover:brightness-110 transition flex items-center">
+            {t("Inbox","ইনবক্স",lang)}{unread?` (${unread})`:""}
+          </Link>
+          <Link to="/" target="_blank" className="px-4 h-9 rounded-full bg-white/[0.05] border border-white/[0.1] text-[#c5c9d5] hover:bg-white/[0.09] text-[12.5px] font-[600] transition-colors flex items-center">
+            {t("View site","সাইট দেখুন",lang)}
+          </Link>
+        </div>
       </div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {[[t("Unread Messages","অপঠিত মেসেজ",lang),String(messages.filter(m=>!m.read).length)],[t("CV Downloads","CV ডাউনলোড",lang),String(cvCount)],[t("Total Messages","মোট মেসেজ",lang),String(messages.length)],[t("Projects","প্রজেক্ট",lang),String(projects.length)]].map(([k,v])=>(
-          <div key={k} className="glass rounded-[16px] px-4 sm:px-5 py-4"><div className="text-[11px] sm:text-[12px] text-[#a3a7b4] truncate" title={k}>{k}</div><div className="text-[24px] sm:text-[27px] font-[730] gold-text mt-1">{v}</div></div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {stats.map(st=>(
+          <Link key={st.label} to={`/${ADMIN_SLUG}${st.to}`} className="glass rounded-[14px] px-4 py-4 hover:border-[#e7b84b]/30 transition-colors">
+            <div className="text-[11.5px] text-[#9aa0ad] truncate">{st.label}</div>
+            <div className="text-[25px] font-[700] mt-1 text-white">{st.value}</div>
+          </Link>
         ))}
       </div>
-      <div className="grid lg:grid-cols-2 gap-5">
-        <div className="glass rounded-[18px] p-5">
-          <div className="text-[13px] font-mono text-[#e5c371] mb-3">{t("SECTION VISIBILITY (Live)","সেকশন ভিজিবিলিটি (লাইভ)",lang)}</div>
-          <div className="space-y-[10px] text-[13.4px] text-[#c9ccd6]">
-            {Object.entries(visibility).map(([key, val])=>(
-              <div key={key} className="flex items-center justify-between"><span className="capitalize">{key}</span><span className={val?"text-[#6ad08a]":"text-[#f29696]"}>{val?t("Visible","দৃশ্যমান",lang):t("Hidden","গোপন",lang)}</span></div>
-            ))}
-          </div>
-        </div>
-        <div className="glass rounded-[18px] p-5">
-          <div className="text-[13px] font-mono text-[#e5c371] mb-3">{t("MEDIA & ASSETS","মিডিয়া ও অ্যাসেটস",lang)}</div>
-          <div className="space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-full border border-yellow-500/30 overflow-hidden bg-black/40">
-                {profile.avatar ? <img src={profile.avatar} alt="Profile avatar" className="w-full h-full object-cover" /> : <div className="w-full h-full flex items-center justify-center text-[10px]">No Image</div>}
-              </div>
-              <div className="flex-1">
-                <div className="text-[12px] font-[600]">{t("Profile Avatar","প্রোফাইল ছবি",lang)}</div>
-                <div className="text-[10px] text-[#8a8f9c] truncate max-w-[150px]">{profile.avatar || t("Not set","সেট করা নেই",lang)}</div>
-              </div>
-            </div>
-            <div className="text-[11px] text-[#8a8f9c] leading-relaxed p-2.5 rounded-[10px] bg-white/[0.03] border border-white/[0.06]">
-              {t("Paste Image URL in data.ts 'avatar' field to update profile photo.","data.ts এর 'avatar' ফিল্ডে ছবির ইউআরএল পেস্ট করে ছবি পরিবর্তন করুন।",lang)}
-            </div>
-          </div>
-        </div>
-        <div className="glass rounded-[18px] p-5">
-          <div className="text-[13px] font-mono text-[#e5c371] mb-3">{t("CONTENT COUNTS","কন্টেন্ট সংখ্যা",lang)}</div>
-          <div className="space-y-[7px] text-[13px] text-[#c5c9d5]">
-            <div className="flex justify-between"><span>{t("Education","শিক্ষা",lang)}</span><b>{education.length}</b></div>
-            <div className="flex justify-between"><span>{t("Experience","অভিজ্ঞতা",lang)}</span><b>{experience.length}</b></div>
-            <div className="flex justify-between"><span>{t("Skills","দক্ষতা",lang)}</span><b>{skills.length}</b></div>
-            <div className="flex justify-between"><span>{t("Projects","প্রজেক্ট",lang)}</span><b>{projects.length}</b></div>
-            <div className="flex justify-between"><span>{t("Social Links","সোশ্যাল লিংক",lang)}</span><b>{profile.socials.length}</b></div>
-            <div className="flex justify-between"><span>{t("Testimonials","প্রশংসাপত্র",lang)}</span><b>{testimonials.length}</b></div>
-            <div className="flex justify-between"><span>{t("Blog Posts","ব্লগ পোস্ট",lang)}</span><b>{blogPosts.length}</b></div>
-            <div className="flex justify-between"><span>{t("Services","সেবা",lang)}</span><b>{services.length}</b></div>
-            <div className="flex justify-between"><span>{t("Achievements","অর্জন",lang)}</span><b>{achievements.length}</b></div>
-          </div>
-        </div>
-        <div className="glass rounded-[18px] p-5">
-          <div className="text-[13px] font-mono text-[#e5c371] mb-3 flex items-center justify-between">
-            <span>{t("SOCIAL LINKS MANAGER","সোশ্যাল লিংক ম্যানেজার",lang)}</span>
-            <span className="text-[10.5px] text-[#8a8f9c]">{profile.socials.filter(s=>s.enabled!==false && s.url).length}/{profile.socials.length} {t("active","সক্রিয়",lang)}</span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-[8px] text-[12px]">
-            {profile.socials.map(s=>{
-              const active = s.enabled !== false && s.url && s.url.trim() !== ""
-              return (
-                <div key={s.name} className={`px-2.5 py-[7px] rounded-[10px] border flex items-center gap-2 ${active?"bg-white/[0.04] border-white/[0.08]":"bg-white/[0.015] border-white/[0.04] opacity-50"}`}>
-                  <div className="w-6 h-6 rounded-full flex items-center justify-center bg-white/[0.04]" style={{color: s.color || "#e7b84b"}}>
-                    <SocialIcon name={s.name} size={12} customLogo={s.customLogo}/>
-                  </div>
-                  <span className="truncate text-[#c5c9d5] flex-1">{s.name}</span>
-                  <span className={`w-1.5 h-1.5 rounded-full ${active?"bg-[#6ad08a]":"bg-[#f29696]"}`}/>
-                </div>
-              )
-            })}
-          </div>
-          <div className="text-[11px] text-[#8a8f9c] mt-3 leading-relaxed">
-            {t("• Toggle enabled flag to show/hide. Empty URL also auto-hides.","• enabled flag বদলে দেখান/গোপন করুন। URL খালি রাখলেও অটো গোপন হয়।",lang)}<br/>
-            {t("• Upload custom brand logo via customLogo URL field per item.","• প্রতি আইটেমে customLogo URL দিয়ে নিজস্ব ব্র্যান্ড লোগো আপলোড করুন।",lang)}
-          </div>
+
+      <div className="glass rounded-[16px] p-5">
+        <div className="text-[12px] font-mono text-[#8f94a2] mb-3">{t("SHORTCUTS","শর্টকাট",lang)}</div>
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+          {shortcuts.map(sc=>(
+            <Link key={sc.to} to={`/${ADMIN_SLUG}${sc.to}`}
+              className="flex items-center gap-2 px-3 py-2.5 rounded-[10px] bg-white/[0.03] border border-white/[0.06] text-[12.5px] text-[#d5d8e0] hover:bg-white/[0.06] hover:text-white transition-colors">
+              <span className="text-[#e7c66f]">{sc.icon}</span> {t(sc.en, sc.bn, lang)}
+            </Link>
+          ))}
         </div>
       </div>
-      <div className="glass rounded-[18px] p-5">
-        <div className="text-[13px] font-mono text-[#e5c371] mb-3">{t("SECURITY","সিকিউরিটি",lang)}</div>
-        <ul className="text-[13px] text-[#c5c9d5] space-y-[7px]">
-          <li className="flex gap-2"><UserCheck size={15} className={tfaOn?"text-[#6ad08a]":"text-[#9aa0ad]"}/> {tfaOn ? t("2FA: Enabled","2FA: সক্রিয়",lang) : t("2FA: Disabled","2FA: নিষ্ক্রিয়",lang)}</li>
-          <li className="flex gap-2"><ShieldCheck size={15} className="text-[#6ad08a]"/> TOTP: otplib</li>
-          <li>{t("Failed logins (24h): 0","ব্যর্থ লগইন (২৪ঘণ্টা): ০",lang)}</li>
-        </ul>
+
+      <div className="grid lg:grid-cols-2 gap-4">
+        <div className="glass rounded-[16px] p-5">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-[12px] font-mono text-[#8f94a2]">{t("SITE STATUS","সাইট স্ট্যাটাস",lang)}</span>
+            <Link to={`/${ADMIN_SLUG}/sections`} className="text-[11px] text-[#e7c66f] hover:underline">{t("Manage","ম্যানেজ",lang)}</Link>
+          </div>
+          <div className="space-y-2 text-[12.5px] text-[#c5c9d5]">
+            <div className="flex justify-between"><span>{t("Visible sections","দৃশ্যমান সেকশন",lang)}</span><b className="text-white">{Object.keys(visibility).length - hiddenSections}</b></div>
+            <div className="flex justify-between"><span>{t("Hidden sections","লুকানো সেকশন",lang)}</span><b className={hiddenSections?"text-[#f0c96a]":"text-white"}>{hiddenSections}</b></div>
+            <div className="flex justify-between"><span>{t("Blog posts","ব্লগ পোস্ট",lang)}</span><b className="text-white">{blogPosts.length}</b></div>
+            <div className="flex justify-between"><span>{t("Services","সার্ভিস",lang)}</span><b className="text-white">{services.length}</b></div>
+            <div className="flex justify-between"><span>{t("Skills","দক্ষতা",lang)}</span><b className="text-white">{skills.length}</b></div>
+          </div>
+        </div>
+
+        <div className="glass rounded-[16px] p-5">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-[12px] font-mono text-[#8f94a2]">{t("SECURITY","সিকিউরিটি",lang)}</span>
+            <Link to={`/${ADMIN_SLUG}/security`} className="text-[11px] text-[#e7c66f] hover:underline">{t("Manage","ম্যানেজ",lang)}</Link>
+          </div>
+          <div className="space-y-2 text-[12.5px] text-[#c5c9d5]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2"><UserCheck size={14} className="text-[#79c98e]"/> {t("Signed in as","লগইন আছেন",lang)}</span>
+              <b className="text-white text-[12px] truncate max-w-[180px]">{user?.email || "—"}</b>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2"><ShieldCheck size={14} className={tfaOn?"text-[#79c98e]":"text-[#9aa0ad]"}/> {t("Two-factor auth","দুই-ধাপ যাচাই",lang)}</span>
+              <b className={tfaOn?"text-[#79c98e]":"text-[#f0c96a]"}>{tfaOn?t("Enabled","চালু",lang):t("Off","বন্ধ",lang)}</b>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2"><Lock size={14} className="text-[#9aa0ad]"/> {t("Auth provider","অথ প্রোভাইডার",lang)}</span>
+              <b className="text-white">Supabase</b>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   )

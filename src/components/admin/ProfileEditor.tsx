@@ -3,6 +3,7 @@ import { useStore } from "../../lib/store"
 import { uploadImage } from "../../lib/supabase"
 import { type Lang } from "../../lib/data"
 import { Plus, Trash2, ArrowUp, ArrowDown, Upload, Loader, User, Info, BookOpen, Share2 } from "lucide-react"
+import { toast } from "sonner"
 
 const t = (en: string, bn: string, lang: Lang) => (lang === "bn" ? bn : en)
 
@@ -96,7 +97,7 @@ export default function ProfileEditor({ lang }: { lang: Lang }) {
       },
       socials,
     })
-    alert(t("Profile updated successfully!", "প্রোফাইল সফলভাবে আপডেট করা হয়েছে!", lang))
+    toast.success(t("Profile updated successfully!", "প্রোফাইল সফলভাবে আপডেট করা হয়েছে!", lang))
   }
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -107,7 +108,7 @@ export default function ProfileEditor({ lang }: { lang: Lang }) {
       const result = await uploadImage(file, "avatars")
       setFormData((prev) => ({ ...prev, avatar: result.url }))
     } catch (err: any) {
-      alert(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
+      toast.error(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
     } finally {
       setUploadingAvatar(false)
     }
@@ -121,7 +122,7 @@ export default function ProfileEditor({ lang }: { lang: Lang }) {
       const result = await uploadImage(file, "brand")
       setFormData((prev) => ({ ...prev, customLogo: result.url }))
     } catch (err: any) {
-      alert(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
+      toast.error(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
     } finally {
       setUploadingLogo(false)
     }
@@ -135,7 +136,7 @@ export default function ProfileEditor({ lang }: { lang: Lang }) {
       const result = await uploadImage(file, "brand")
       setFormData((prev) => ({ ...prev, favicon: result.url }))
     } catch (err: any) {
-      alert(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
+      toast.error(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
     } finally {
       setUploadingFavicon(false)
     }

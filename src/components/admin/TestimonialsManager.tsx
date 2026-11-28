@@ -3,6 +3,7 @@ import { useStore } from "../../lib/store"
 import { uploadImage } from "../../lib/supabase"
 import { type Lang, type Recommendation } from "../../lib/data"
 import { Plus, Trash2, ArrowUp, ArrowDown, Edit2, Check, X, Upload, Loader } from "lucide-react"
+import { toast } from "sonner"
 
 const t = (en: string, bn: string, lang: Lang) => (lang === "bn" ? bn : en)
 
@@ -98,7 +99,7 @@ export default function TestimonialsManager({ lang }: { lang: Lang }) {
 
   const handleSaveItem = async () => {
     if (!currentItem.name.trim() || !currentItem.text.en.trim()) {
-      alert(t("Name and English feedback text are required!", "নাম এবং ইংরেজি প্রতিক্রিয়া পূরণ করা আবশ্যক!", lang))
+      toast.error(t("Name and English feedback text are required!", "নাম এবং ইংরেজি প্রতিক্রিয়া পূরণ করা আবশ্যক!", lang))
       return
     }
 
@@ -177,7 +178,7 @@ export default function TestimonialsManager({ lang }: { lang: Lang }) {
       const result = await uploadImage(file, "testimonials")
       setCurrentItem((prev) => ({ ...prev, avatar: result.url }))
     } catch (err: any) {
-      alert(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
+      toast.error(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
     } finally {
       setUploading(false)
     }

@@ -22,7 +22,12 @@ export interface BlogPost {
   title: { en: string; bn: string }
   excerpt: { en: string; bn: string }
   content?: { en: string; bn: string }
+  /** Human readable date kept for backwards compatibility (YYYY-MM-DD). */
   date: string
+  /** ISO timestamp — the single source of truth for ordering and scheduling. */
+  publishedAt?: string
+  /** Unpublished draft: saved in the admin, never shown on the site. */
+  draft?: boolean
   read: string
   tags: string[]
   image?: string
@@ -334,4 +339,4 @@ export const sectionVisibility = {
   services: true,
 }
 
-export const ADMIN_SLUG = "xk9-admin-portal-2025"
+export const ADMIN_SLUG = "izuYwWmTZPS66Zydtxi8"

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react"
 import { type Lang } from "../../lib/data"
 import { uploadImage, listFiles, deleteFile, type StorageFile } from "../../lib/supabase"
 import { Upload, Trash2, Copy, Check, Loader2, Image as ImageIcon } from "lucide-react"
+import { toast } from "sonner"
 
 const t = (en: string, bn: string, lang: Lang) => (lang === "bn" ? bn : en)
 
@@ -40,7 +41,7 @@ export default function MediaManager({ lang }: { lang: Lang }) {
       }
       await fetchFiles()
     } catch (err: any) {
-      alert(err.message || "Upload failed")
+      toast.error(err.message || "Upload failed")
     } finally {
       setUploading(false)
     }
@@ -54,7 +55,7 @@ export default function MediaManager({ lang }: { lang: Lang }) {
       await deleteFile("images", path)
       await fetchFiles()
     } catch (err: any) {
-      alert(err.message || "Delete failed")
+      toast.error(err.message || "Delete failed")
     }
   }
 

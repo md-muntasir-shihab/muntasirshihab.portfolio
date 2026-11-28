@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-const adminSlug = process.env.ADMIN_SLUG || 'xk9-admin-portal-2025';
+const adminSlug = process.env.ADMIN_SLUG || 'izuYwWmTZPS66Zydtxi8';
 
 test.describe('Admin Panel Functional Tests', () => {
   test.beforeEach(async ({ page }) => {

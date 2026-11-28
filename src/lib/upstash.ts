@@ -61,9 +61,12 @@ interface CacheEntry<T> {
  * @param ttlSeconds - TTL in seconds (default 1 hour)
  */
 export async function cacheSet<T>(key: string, data: T, ttlSeconds: number = 3600): Promise<void> {
+  const entry: CacheEntry<T> = { data, expiresAt: Date.now() + ttlSeconds * 1000 }
+  // PERF: always mirror the cache in localStorage so repeat visits render
+  // instantly (GitHub stats, etc.) even if Redis is not configured.
+  try { localStorage.setItem(key, JSON.stringify(entry)) } catch { /* quota / private mode */ }
   if (!redis) return
   try {
-    const entry: CacheEntry<T> = { data, expiresAt: Date.now() + ttlSeconds * 1000 }
     await redis.setex(key, ttlSeconds, JSON.stringify(entry))
   } catch (err) {
     console.warn("[Redis] cacheSet failed:", err)
@@ -75,19 +78,29 @@ export async function cacheSet<T>(key: string, data: T, ttlSeconds: number = 360
  * @returns cached data বা null (expire হলে ও null)
  */
 export async function cacheGet<T>(key: string): Promise<T | null> {
-  if (!redis) return null
+  const readLocal = (): T | null => {
+    try {
+      const raw = localStorage.getItem(key)
+      if (!raw) return null
+      const entry: CacheEntry<T> = JSON.parse(raw)
+      if (!entry || Date.now() > entry.expiresAt) { localStorage.removeItem(key); return null }
+      return entry.data
+    } catch { return null }
+  }
+
+  if (!redis) return readLocal()
   try {
     const raw = await redis.get<any>(key)
-    if (!raw) return null
+    if (!raw) return readLocal()
     const entry: CacheEntry<T> = typeof raw === "string" ? JSON.parse(raw) : raw
     if (Date.now() > entry.expiresAt) {
       await redis.del(key)
-      return null
+      return readLocal()
     }
     return entry.data
   } catch (err) {
     console.warn("[Redis] cacheGet failed:", err)
-    return null
+    return readLocal()
   }
 }
 
@@ -95,6 +108,7 @@ export async function cacheGet<T>(key: string): Promise<T | null> {
  * Redis এ key delete করো (cache invalidate)
  */
 export async function cacheDelete(key: string): Promise<void> {
+  try { localStorage.removeItem(key) } catch { /* ignore */ }
   if (!redis) return
   try {
     await redis.del(key)

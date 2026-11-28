@@ -1,328 +1,217 @@
 import { useState } from "react"
+import { Link } from "react-router-dom"
 import { useStore } from "../../lib/store"
-import { type Lang } from "../../lib/data"
-import { sendCustomEmail, type EmailConfig } from "../../lib/email"
-import { Check, Send, Mail, Key, AtSign, Loader2, ChevronDown, FileText, X } from "lucide-react"
+import { ADMIN_SLUG, type Lang } from "../../lib/data"
+import { toast } from "sonner"
+import { Check, Mail, ArrowUpRight, Clock, MapPin, Briefcase, Wallet } from "lucide-react"
 
 const t = (en: string, bn: string, lang: Lang) => (lang === "bn" ? bn : en)
 
+const splitList = (raw: string) =>
+  raw.split(",").map((s) => s.trim()).filter(Boolean)
+
 export default function ContactHireManager({ lang }: { lang: Lang }) {
-  const { hireMe, updateHireMe, messages, emailTemplates } = useStore()
-  const [formData, setFormData] = useState({
-    statusEn: hireMe.status.en,
-    statusBn: hireMe.status.bn,
+  const { hireMe, updateHireMe } = useStore()
+
+  const [form, setForm] = useState({
+    available: hireMe.available !== false,
+    statusEn: hireMe.status?.en || "",
+    statusBn: hireMe.status?.bn || "",
+    noticeEn: hireMe.notice?.en || "",
+    noticeBn: hireMe.notice?.bn || "",
     whatsapp: hireMe.whatsapp || "",
     calendly: hireMe.calendly || "",
-    noticeEn: hireMe.notice.en,
-    noticeBn: hireMe.notice.bn,
-    visitorEmailEnabled: hireMe.visitorEmailEnabled !== false,
-    adminEmailEnabled: hireMe.adminEmailEnabled !== false,
-    cvEmailEnabled: hireMe.cvEmailEnabled !== false,
-    resendApiKey: hireMe.resendApiKey || "",
-    emailFrom: hireMe.emailFrom || "",
-    emailTo: hireMe.emailTo || "",
+    timezone: hireMe.timezone || "",
+    hours: hireMe.hours || "",
+    workType: (hireMe.workType || []).join(", "),
+    workMode: (hireMe.workMode || []).join(", "),
+    stack: (hireMe.stack || []).join(", "),
+    salaryShow: hireMe.salary?.show === true,
+    salaryRange: hireMe.salary?.range || "",
   })
+  const [busy, setBusy] = useState(false)
 
-  // Manual email composer state
-  const [composeOpen, setComposeOpen] = useState(false)
-  const [composeTo, setComposeTo] = useState("")
-  const [composeName, setComposeName] = useState("")
-  const [composeSubject, setComposeSubject] = useState("")
-  const [composeMessage, setComposeMessage] = useState("")
-  const [composeTemplate, setComposeTemplate] = useState<string>("thankyou")
-  const [composeSending, setComposeSending] = useState(false)
-  const [composeSent, setComposeSent] = useState(false)
-  const [composeError, setComposeError] = useState("")
-  const [replyTo, setReplyTo] = useState<string | null>(null)
+  const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
+    setForm((prev) => ({ ...prev, [key]: value }))
 
   const handleSave = async () => {
-    await updateHireMe({
-      ...hireMe,
-      status: { en: formData.statusEn, bn: formData.statusBn },
-      whatsapp: formData.whatsapp,
-      calendly: formData.calendly,
-      notice: { en: formData.noticeEn, bn: formData.noticeBn },
-      visitorEmailEnabled: formData.visitorEmailEnabled,
-      adminEmailEnabled: formData.adminEmailEnabled,
-      cvEmailEnabled: formData.cvEmailEnabled,
-      resendApiKey: formData.resendApiKey,
-      emailFrom: formData.emailFrom,
-      emailTo: formData.emailTo,
-    })
-    alert(t("Hiring settings updated successfully!", "নিয়োগ সেটিংস সফলভাবে আপডেট করা হয়েছে!", lang))
-  }
-
-  const emailConfig: EmailConfig = {
-    resendApiKey: formData.resendApiKey || undefined,
-    emailFrom: formData.emailFrom || undefined,
-    emailTo: formData.emailTo || undefined,
-  }
-
-  const handleComposeSend = async () => {
-    if (!composeTo || !composeSubject) {
-      setComposeError(t("Recipient and subject are required", "প্রাপক এবং বিষয় আবশ্যক", lang))
-      return
-    }
-    setComposeSending(true)
-    setComposeError("")
+    setBusy(true)
     try {
-      const result = await sendCustomEmail({
-        to: composeTo,
-        recipientName: composeName || composeTo.split("@")[0],
-        subject: composeSubject,
-        message: composeMessage,
-        templateId: "custom", // uses dynamic HTML override directly
-        config: emailConfig,
+      await updateHireMe({
+        ...hireMe,
+        available: form.available,
+        status: { en: form.statusEn, bn: form.statusBn },
+        notice: { en: form.noticeEn, bn: form.noticeBn },
+        whatsapp: form.whatsapp.trim(),
+        calendly: form.calendly.trim(),
+        timezone: form.timezone,
+        hours: form.hours,
+        workType: splitList(form.workType),
+        workMode: splitList(form.workMode),
+        stack: splitList(form.stack),
+        salary: { show: form.salaryShow, range: form.salaryRange },
       })
-      if (result.success) {
-        setComposeSent(true)
-        setTimeout(() => { setComposeSent(false); setComposeOpen(false); resetComposer() }, 2500)
-      } else {
-        setComposeError(result.error || t("Failed to send. Check your Resend API key.", "পাঠাতে ব্যর্থ। Resend API কী চেক করুন।", lang))
-      }
+      toast.success(t("Hiring settings saved", "নিয়োগ সেটিংস সেভ হয়েছে", lang))
     } catch {
-      setComposeError(t("Network error", "নেটওয়ার্ক ত্রুটি", lang))
-    }
-    setComposeSending(false)
-  }
-
-  const resetComposer = () => {
-    setComposeTo("")
-    setComposeName("")
-    setComposeSubject("")
-    setComposeMessage("")
-    setComposeTemplate("thankyou")
-    setComposeError("")
-    setReplyTo(null)
-  }
-
-  const openReplyComposer = (email: string, name: string) => {
-    setComposeTo(email)
-    setComposeName(name)
-    setReplyTo(email)
-    setComposeOpen(true)
-    
-    const tpl = emailTemplates.find(t => t.id === "followup")
-    if (tpl) {
-      setComposeTemplate("followup")
-      setComposeSubject(tpl.subject.replace(/\{\{name\}\}/g, name))
-      setComposeMessage(tpl.bodyHtml || tpl.bodyText || "")
-    } else {
-      setComposeTemplate("custom")
-      setComposeSubject(`Re: Your message — ${name}`)
-      setComposeMessage("")
+      toast.error(t("Could not save the settings", "সেটিংস সেভ করা যায়নি", lang))
+    } finally {
+      setBusy(false)
     }
   }
 
-  const inputClass = "w-full mt-[6px] px-3 h-[40px] rounded-[9px] bg-black/25 border border-white/12 outline-none text-[#e8e9ef] text-[13.5px] focus:border-[#e7b84b]/40 transition"
+  const inputClass = "w-full mt-[6px] px-3 h-[40px] rounded-[8px] bg-black/25 border border-white/[0.10] outline-none text-[#e8e9ef] text-[13.5px] focus:border-[#e7b84b]/45 transition"
   const labelClass = "text-[12px] text-[#9aa0ad] font-semibold"
+  const cardClass = "glass rounded-[16px] p-5 space-y-4"
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 max-w-2xl">
       <div>
-        <h2 className="text-[26px] font-[720] tracking-[-0.015em]">{t("Contact & Hire Settings", "যোগাযোগ ও নিয়োগ সেটিংস", lang)}</h2>
+        <h2 className="text-[26px] font-[720] tracking-[-0.015em]">{t("Contact & Hire", "যোগাযোগ ও নিয়োগ", lang)}</h2>
         <p className="text-[13.5px] text-[#7e8391] mt-1.5">
           {t(
-            "Manage your availability status, email config, scheduling links, and compose manual emails.",
-            "আপনার প্রাপ্যতা স্ট্যাটাস, ইমেইল কনফিগ, শিডিউলিং লিংক ও ম্যানুয়াল ইমেইল কম্পোজ পরিচালনা করুন।",
+            "Everything shown on the public Contact page and the availability badge on the homepage. Email delivery settings live under Email → Settings.",
+            "পাবলিক Contact পেজ এবং হোমপেজের অ্যাভেইলেবিলিটি ব্যাজে যা দেখানো হয়। ইমেইল পাঠানোর সেটিংস Email → Settings-এ।",
             lang
           )}
         </p>
       </div>
 
-      {/* Hire Settings */}
-      <div className="glass rounded-[18px] p-6 space-y-5 max-w-2xl">
-        <div className="grid md:grid-cols-2 gap-4">
+      {/* availability */}
+      <div className={cardClass}>
+        <div className="flex items-center justify-between gap-4">
           <div>
-            <label htmlFor="status-en" className={labelClass}>{t("Availability Status (English)", "প্রাপ্যতা স্ট্যাটাস (ইংরেজি)", lang)}</label>
-            <input id="status-en" value={formData.statusEn} onChange={(e) => setFormData({ ...formData, statusEn: e.target.value })} className={inputClass} />
-          </div>
-          <div>
-            <label htmlFor="status-bn" className={labelClass}>{t("Availability Status (Bangla)", "প্রাপ্যতা স্ট্যাটাস (বাংলা)", lang)}</label>
-            <input id="status-bn" value={formData.statusBn} onChange={(e) => setFormData({ ...formData, statusBn: e.target.value })} className={inputClass} />
-          </div>
-          <div>
-            <label htmlFor="whatsapp" className={labelClass}>{t("WhatsApp Number", "হোয়াটসঅ্যাপ নম্বর", lang)}</label>
-            <input id="whatsapp" value={formData.whatsapp} onChange={(e) => setFormData({ ...formData, whatsapp: e.target.value })} className={inputClass} />
-          </div>
-          <div>
-            <label htmlFor="calendly" className={labelClass}>{t("Calendly URL", "ক্যালেন্ডলি URL", lang)}</label>
-            <input id="calendly" value={formData.calendly} onChange={(e) => setFormData({ ...formData, calendly: e.target.value })} className={inputClass} />
-          </div>
-          <div>
-            <label htmlFor="notice-en" className={labelClass}>{t("Notice Period (English)", "নোটিশ পিরিয়ড (ইংরেজি)", lang)}</label>
-            <input id="notice-en" value={formData.noticeEn} onChange={(e) => setFormData({ ...formData, noticeEn: e.target.value })} className={inputClass} />
-          </div>
-          <div>
-            <label htmlFor="notice-bn" className={labelClass}>{t("Notice Period (Bangla)", "নোটিশ পিরিয়ড (বাংলা)", lang)}</label>
-            <input id="notice-bn" value={formData.noticeBn} onChange={(e) => setFormData({ ...formData, noticeBn: e.target.value })} className={inputClass} />
-          </div>
-        </div>
-
-        {/* Resend Configuration */}
-        <div className="pt-4 border-t border-white/8 space-y-4">
-          <h3 className="text-[14px] font-[650] text-[#e7b84b] flex items-center gap-2"><Key size={15} /> {t("Resend Email Configuration", "Resend ইমেইল কনফিগারেশন", lang)}</h3>
-          <p className="text-[12px] text-[#7e8391]">{t("Override default .env values. Leave blank to use .env defaults.", "ডিফল্ট .env মান ওভাররাইড করুন। খালি রাখলে .env ডিফল্ট ব্যবহৃত হবে।", lang)}</p>
-          <div className="grid md:grid-cols-3 gap-4">
-            <div>
-              <label htmlFor="resend-key" className={labelClass}><Key size={11} className="inline mr-1" />{t("Resend API Key", "Resend API কী", lang)}</label>
-              <input id="resend-key" type="password" placeholder="re_xxxx..." value={formData.resendApiKey} onChange={(e) => setFormData({ ...formData, resendApiKey: e.target.value })} className={inputClass} />
-            </div>
-            <div>
-              <label htmlFor="email-from" className={labelClass}><AtSign size={11} className="inline mr-1" />{t("Sender Email (From)", "প্রেরক ইমেইল (From)", lang)}</label>
-              <input id="email-from" type="email" placeholder="onboarding@resend.dev" value={formData.emailFrom} onChange={(e) => setFormData({ ...formData, emailFrom: e.target.value })} className={inputClass} />
-            </div>
-            <div>
-              <label htmlFor="email-to" className={labelClass}><Mail size={11} className="inline mr-1" />{t("Admin Email (To)", "অ্যাডমিন ইমেইল (To)", lang)}</label>
-              <input id="email-to" type="email" placeholder="you@gmail.com" value={formData.emailTo} onChange={(e) => setFormData({ ...formData, emailTo: e.target.value })} className={inputClass} />
+            <div className="text-[13.8px] font-[600] text-[#e8e9ef]">{t("Open to work", "কাজের জন্য উপলব্ধ", lang)}</div>
+            <div className="text-[11.5px] text-[#7e8391] mt-[2px]">
+              {t("Shows the green availability dot on the homepage.", "হোমপেজে সবুজ অ্যাভেইলেবিলিটি ডট দেখায়।", lang)}
             </div>
           </div>
-        </div>
-
-        {/* Notification Toggles */}
-        <div className="pt-4 border-t border-white/8 space-y-4">
-          <h3 className="text-[14px] font-[650] text-[#e7b84b] flex items-center gap-2"><Mail size={15} /> {t("Email Notifications Control", "ইমেইল নোটিফিকেশন নিয়ন্ত্রণ", lang)}</h3>
-          
-          <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-4">
-            {[
-              { key: "visitorEmailEnabled" as const, en: "Email to Visitor", bn: "ভিজিটরকে ইমেইল পাঠান" },
-              { key: "adminEmailEnabled" as const, en: "Email to Admin", bn: "অ্যাডমিনকে ইমেইল পাঠান" },
-              { key: "cvEmailEnabled" as const, en: "Email on CV Download", bn: "সিভি ডাউনলোডে ইমেইল পাঠান" },
-            ].map(({ key, en, bn }) => (
-              <label key={key} className="flex items-center gap-2.5 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={formData[key]}
-                  onChange={(e) => setFormData({ ...formData, [key]: e.target.checked })}
-                  className="w-4 h-4 rounded bg-black/20 border-white/15 text-[#e7b84b] focus:ring-0 focus:ring-offset-0 cursor-pointer"
-                />
-                <span className="text-[13px] text-[#e8e9ef]">{t(en, bn, lang)}</span>
-              </label>
-            ))}
-          </div>
-        </div>
-
-        {/* Save */}
-        <div className="pt-4 border-t border-white/8 flex items-center gap-3">
           <button
-            onClick={handleSave}
-            className="px-6 h-[40px] rounded-full bg-[#e7b84b] text-[#1a1410] font-[650] text-[13.8px] hover:brightness-110 transition cursor-pointer flex items-center gap-1.5"
+            onClick={() => set("available", !form.available)}
+            role="switch"
+            aria-checked={form.available}
+            className={`w-[52px] h-[28px] rounded-full p-[3px] transition-colors cursor-pointer ${form.available ? "bg-[#4f9d63]" : "bg-white/12"}`}
           >
-            <Check size={16} /> {t("Save Settings", "সেটিংস সংরক্ষণ করুন", lang)}
+            <div className={`w-[22px] h-[22px] rounded-full bg-white shadow-sm transition-transform ${form.available ? "translate-x-[24px]" : "translate-x-0"}`} />
           </button>
-          <button
-            onClick={() => { resetComposer(); setComposeOpen(!composeOpen) }}
-            className="px-5 h-[40px] rounded-full glass text-[#e8e9ef] font-[600] text-[13.5px] hover:bg-white/6 transition cursor-pointer flex items-center gap-1.5 border border-white/10"
-          >
-            <Send size={14} /> {t("Compose Email", "ইমেইল কম্পোজ করুন", lang)}
-          </button>
+        </div>
+
+        <div className="grid md:grid-cols-2 gap-4 pt-2">
+          <div>
+            <label htmlFor="status-en" className={labelClass}>{t("Status badge (English)", "স্ট্যাটাস ব্যাজ (ইংরেজি)", lang)}</label>
+            <input id="status-en" value={form.statusEn} onChange={(e) => set("statusEn", e.target.value)} className={inputClass} />
+          </div>
+          <div>
+            <label htmlFor="status-bn" className={labelClass}>{t("Status badge (Bangla)", "স্ট্যাটাস ব্যাজ (বাংলা)", lang)}</label>
+            <input id="status-bn" value={form.statusBn} onChange={(e) => set("statusBn", e.target.value)} className={inputClass} />
+          </div>
         </div>
       </div>
 
-      {/* Email Composer Modal */}
-      {composeOpen && (
-        <div className="glass rounded-[18px] p-6 max-w-2xl space-y-4 animate-in fade-in duration-200">
-          <div className="flex items-center justify-between">
-            <h3 className="text-[18px] font-[680] flex items-center gap-2"><Send size={17} className="text-[#e7b84b]" /> {t("Compose Email", "ইমেইল কম্পোজ", lang)}</h3>
-            <button onClick={() => setComposeOpen(false)} className="w-8 h-8 rounded-lg glass flex items-center justify-center cursor-pointer hover:bg-white/6 transition">
-              <X size={14} className="text-[#9aa0ad]" />
+      {/* contact channels */}
+      <div className={cardClass}>
+        <h3 className="text-[13.5px] font-[650] text-[#e7c66f] flex items-center gap-2">
+          <Mail size={14} /> {t("Contact channels", "যোগাযোগের মাধ্যম", lang)}
+        </h3>
+        <div className="grid md:grid-cols-2 gap-4">
+          <div>
+            <label htmlFor="whatsapp" className={labelClass}>{t("WhatsApp number", "হোয়াটসঅ্যাপ নম্বর", lang)}</label>
+            <input id="whatsapp" value={form.whatsapp} onChange={(e) => set("whatsapp", e.target.value)} placeholder="+8801XXXXXXXXX" className={inputClass} />
+          </div>
+          <div>
+            <label htmlFor="calendly" className={labelClass}>{t("Scheduling link (Calendly)", "শিডিউলিং লিংক (ক্যালেন্ডলি)", lang)}</label>
+            <input id="calendly" value={form.calendly} onChange={(e) => set("calendly", e.target.value)} placeholder="https://calendly.com/…" className={inputClass} />
+          </div>
+        </div>
+        <p className="text-[11.5px] text-[#7e8391]">
+          {t("Email address and phone number are edited once, under Profile Editor.", "ইমেইল ও ফোন নম্বর একবারই সেট হয় — Profile Editor-এ।", lang)}
+        </p>
+      </div>
+
+      {/* hiring details */}
+      <div className={cardClass}>
+        <h3 className="text-[13.5px] font-[650] text-[#e7c66f] flex items-center gap-2">
+          <Briefcase size={14} /> {t("Hiring details", "নিয়োগের বিবরণ", lang)}
+        </h3>
+
+        <div className="grid md:grid-cols-2 gap-4">
+          <div>
+            <label htmlFor="work-type" className={labelClass}>{t("Work type (comma separated)", "কাজের ধরন (কমা দিয়ে)", lang)}</label>
+            <input id="work-type" value={form.workType} onChange={(e) => set("workType", e.target.value)} placeholder="freelance, part-time, contract" className={inputClass} />
+          </div>
+          <div>
+            <label htmlFor="work-mode" className={labelClass}>{t("Work mode", "কাজের মোড", lang)}</label>
+            <input id="work-mode" value={form.workMode} onChange={(e) => set("workMode", e.target.value)} placeholder="remote, hybrid" className={inputClass} />
+          </div>
+          <div>
+            <label htmlFor="notice-en" className={labelClass}>{t("Notice period (English)", "নোটিশ পিরিয়ড (ইংরেজি)", lang)}</label>
+            <input id="notice-en" value={form.noticeEn} onChange={(e) => set("noticeEn", e.target.value)} className={inputClass} />
+          </div>
+          <div>
+            <label htmlFor="notice-bn" className={labelClass}>{t("Notice period (Bangla)", "নোটিশ পিরিয়ড (বাংলা)", lang)}</label>
+            <input id="notice-bn" value={form.noticeBn} onChange={(e) => set("noticeBn", e.target.value)} className={inputClass} />
+          </div>
+          <div>
+            <label htmlFor="timezone" className={labelClass}><Clock size={11} className="inline mr-1" />{t("Timezone", "টাইমজোন", lang)}</label>
+            <input id="timezone" value={form.timezone} onChange={(e) => set("timezone", e.target.value)} placeholder="GMT+6 • Bangladesh" className={inputClass} />
+          </div>
+          <div>
+            <label htmlFor="hours" className={labelClass}><MapPin size={11} className="inline mr-1" />{t("Working hours", "কাজের সময়", lang)}</label>
+            <input id="hours" value={form.hours} onChange={(e) => set("hours", e.target.value)} placeholder="Flexible • GMT+6" className={inputClass} />
+          </div>
+        </div>
+
+        <div>
+          <label htmlFor="stack" className={labelClass}>{t("Skill chips shown on the hire panel", "হায়ার প্যানেলে দেখানো স্কিল চিপ", lang)}</label>
+          <input id="stack" value={form.stack} onChange={(e) => set("stack", e.target.value)} placeholder="Graphic Design, Branding, HTML/CSS" className={inputClass} />
+        </div>
+
+        <div className="pt-3 border-t border-white/[0.06] space-y-3">
+          <div className="flex items-center justify-between gap-4">
+            <div className="text-[13px] text-[#e8e9ef] flex items-center gap-2">
+              <Wallet size={13} className="text-[#e7c66f]" />
+              {t("Show salary expectation", "স্যালারি এক্সপেক্টেশন দেখান", lang)}
+            </div>
+            <button
+              onClick={() => set("salaryShow", !form.salaryShow)}
+              role="switch"
+              aria-checked={form.salaryShow}
+              className={`w-[52px] h-[28px] rounded-full p-[3px] transition-colors cursor-pointer ${form.salaryShow ? "bg-[#4f9d63]" : "bg-white/12"}`}
+            >
+              <div className={`w-[22px] h-[22px] rounded-full bg-white shadow-sm transition-transform ${form.salaryShow ? "translate-x-[24px]" : "translate-x-0"}`} />
             </button>
           </div>
-
-          {/* Template Selector */}
-          <div>
-            <label className={labelClass}><FileText size={11} className="inline mr-1" />{t("Template", "টেমপ্লেট", lang)}</label>
-            <div className="relative mt-[6px]">
-              <select
-                value={composeTemplate}
-                onChange={(e) => {
-                  const tplId = e.target.value
-                  setComposeTemplate(tplId)
-                  if (tplId === "custom") {
-                    setComposeSubject("")
-                    setComposeMessage("")
-                    return
-                  }
-                  const tpl = emailTemplates.find(t => t.id === tplId)
-                  if (tpl) {
-                    setComposeSubject(tpl.subject.replace(/\{\{name\}\}/g, composeName || ""))
-                    setComposeMessage(tpl.bodyHtml || tpl.bodyText || "")
-                  }
-                }}
-                className="w-full px-3 h-[40px] rounded-[9px] bg-black/25 border border-white/12 outline-none text-[#e8e9ef] text-[13.5px] appearance-none cursor-pointer focus:border-[#e7b84b]/40 transition pr-9"
-              >
-                <option value="custom">{t("Custom / Plain Text", "কাস্টম / সাধারণ টেক্সট", lang)}</option>
-                {emailTemplates.map(tpl => (
-                  <option key={tpl.id} value={tpl.id}>{tpl.name}</option>
-                ))}
-              </select>
-              <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#9aa0ad] pointer-events-none" />
-            </div>
-          </div>
-
-          {/* Quick Reply from inbox */}
-          {messages.length > 0 && (
+          {form.salaryShow && (
             <div>
-              <label className={labelClass}>{t("Quick Reply To", "দ্রুত উত্তর দিন", lang)}</label>
-              <div className="flex flex-wrap gap-2 mt-2">
-                {messages.filter(m => !m.read).slice(0, 5).map(m => (
-                  <button key={m.id} onClick={() => openReplyComposer(m.email, m.name)}
-                    className={`px-3 py-1.5 rounded-full text-[12px] cursor-pointer transition border ${replyTo === m.email ? "bg-[#e7b84b]/15 border-[#e7b84b]/40 text-[#e7b84b]" : "glass border-white/8 text-[#ccd0dc] hover:bg-white/5"}`}
-                  >
-                    {m.name}
-                  </button>
-                ))}
-              </div>
+              <label htmlFor="salary" className={labelClass}>{t("Salary range", "স্যালারি রেঞ্জ", lang)}</label>
+              <input id="salary" value={form.salaryRange} onChange={(e) => set("salaryRange", e.target.value)} placeholder="Negotiable" className={inputClass} />
             </div>
           )}
-
-          <div className="grid md:grid-cols-2 gap-4">
-            <div>
-              <label className={labelClass}>{t("Recipient Email", "প্রাপকের ইমেইল", lang)}</label>
-              <input value={composeTo} onChange={e => setComposeTo(e.target.value)} placeholder="visitor@email.com" className={inputClass} />
-            </div>
-            <div>
-              <label className={labelClass}>{t("Recipient Name", "প্রাপকের নাম", lang)}</label>
-              <input value={composeName} onChange={e => setComposeName(e.target.value)} placeholder="John" className={inputClass} />
-            </div>
-          </div>
-
-          <div>
-            <label className={labelClass}>{t("Subject", "বিষয়", lang)}</label>
-            <input value={composeSubject} onChange={e => setComposeSubject(e.target.value)} placeholder="Email subject..." className={inputClass} />
-          </div>
-
-          <div>
-            <label className={labelClass}>{t("Message Body", "মেসেজ বডি", lang)}</label>
-            <textarea
-              value={composeMessage}
-              onChange={e => setComposeMessage(e.target.value)}
-              rows={5}
-              placeholder={t("Write your message here... You can use HTML.", "আপনার মেসেজ এখানে লিখুন... HTML ব্যবহার করা যাবে।", lang)}
-              className="w-full mt-[6px] px-3 py-2.5 rounded-[9px] bg-black/25 border border-white/12 outline-none text-[#e8e9ef] text-[13.5px] resize-none focus:border-[#e7b84b]/40 transition"
-            />
-          </div>
-
-          {composeError && (
-            <div className="text-[12px] text-[#f29696] bg-red-500/5 rounded-lg px-3 py-2 border border-red-500/15">{composeError}</div>
-          )}
-
-          {composeSent && (
-            <div className="text-[12px] text-[#6dd977] bg-green-500/5 rounded-lg px-3 py-2 border border-green-500/15 flex items-center gap-1.5">
-              <Check size={13} /> {t("Email sent successfully!", "ইমেইল সফলভাবে পাঠানো হয়েছে!", lang)}
-            </div>
-          )}
-
-          <button
-            onClick={handleComposeSend}
-            disabled={composeSending}
-            className="px-6 h-[40px] rounded-full bg-[#e7b84b] text-[#1a1410] font-[650] text-[13.8px] hover:brightness-110 transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {composeSending ? <Loader2 size={15} className="animate-spin" /> : <Send size={14} />}
-            {composeSending ? t("Sending...", "পাঠানো হচ্ছে...", lang) : t("Send Email", "ইমেইল পাঠান", lang)}
-          </button>
         </div>
-      )}
+      </div>
+
+      <div className="flex items-center gap-3 flex-wrap">
+        <button
+          onClick={handleSave}
+          disabled={busy}
+          className="px-6 h-[40px] rounded-full bg-[#e7b84b] text-[#15121a] font-[650] text-[13.5px] hover:brightness-110 transition cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
+        >
+          <Check size={16} /> {busy ? t("Saving…", "সেভ হচ্ছে…", lang) : t("Save settings", "সেটিংস সংরক্ষণ", lang)}
+        </button>
+        <span className="text-[11.5px] text-[#7e8391]">
+          {t("Saved to the database instantly.", "সাথে সাথে ডাটাবেসে সেভ হয়।", lang)}
+        </span>
+      </div>
+
+      <Link
+        to={`/${ADMIN_SLUG}/email/settings`}
+        className="flex items-center justify-between gap-3 glass rounded-[14px] px-4 py-3 hover:border-[#e7b84b]/30 transition-colors"
+      >
+        <div>
+          <div className="text-[13px] font-[600] text-[#e8e9ef]">{t("Email delivery (Resend key, sender, notifications)", "ইমেইল ডেলিভারি (Resend কী, প্রেরক, নোটিফিকেশন)", lang)}</div>
+          <div className="text-[11.5px] text-[#7e8391] mt-[2px]">{t("Moved here so there is only one place to manage it.", "ডুপ্লিকেট এড়াতে এখন একটাই জায়গা।", lang)}</div>
+        </div>
+        <ArrowUpRight size={16} className="text-[#e7c66f] shrink-0" />
+      </Link>
     </div>
   )
 }

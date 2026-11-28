@@ -87,7 +87,7 @@ export default function AtsCvModal({ onClose, initialLang = "en", standalone = f
       <div className={`relative w-full max-w-4xl flex flex-col ${standalone ? "mx-auto p-4 sm:p-6" : ""}`}>
         
         {/* Control Toolbar */}
-        <div className="no-print flex items-center justify-between mb-4 p-4 rounded-2xl bg-white/[0.03] border border-white/[0.08] backdrop-blur-md text-[#c9ccd6]">
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 mb-4 p-3 sm:p-4 rounded-2xl bg-white/[0.03] border border-white/[0.08] backdrop-blur-md text-[#c9ccd6]">
           <div className="flex items-center gap-2">
             {standalone ? (
               <a href="/cv" className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-white/5 text-[13px] transition text-yellow-500 font-medium">
@@ -99,11 +99,11 @@ export default function AtsCvModal({ onClose, initialLang = "en", standalone = f
             )}
           </div>
           
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 ml-auto">
             {/* Lang Toggle */}
             <button
               onClick={() => setLang(l => (l === "en" ? "bn" : "en"))}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-[13px] border border-white/[0.08] transition"
+              className="flex items-center gap-1.5 px-3 h-10 sm:h-auto py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-[13px] border border-white/[0.08] transition"
             >
               <Globe size={14} />
               <span>{lang === "en" ? "বাংলা" : "English"}</span>
@@ -112,17 +112,17 @@ export default function AtsCvModal({ onClose, initialLang = "en", standalone = f
             {/* Print Button */}
             <button
               onClick={handlePrint}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-yellow-500 hover:bg-yellow-600 text-black font-[600] text-[13px] transition"
+              className="flex items-center gap-1.5 px-3 sm:px-3.5 h-10 sm:h-auto py-1.5 rounded-lg bg-yellow-500 hover:bg-yellow-600 text-black font-[600] text-[13px] transition"
             >
               <Printer size={14} />
-              <span>{t("Print / Save PDF", "প্রিন্ট / PDF সেভ")}</span>
+              <span className="whitespace-nowrap">{t("Print / Save PDF", "প্রিন্ট / PDF সেভ")}</span>
             </button>
 
             {/* Close Button */}
             {!standalone && onClose && (
               <button
                 onClick={onClose}
-                className="p-1.5 rounded-lg hover:bg-white/10 text-white/70 hover:text-white transition"
+                className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1.5 flex items-center justify-center rounded-lg hover:bg-white/10 text-white/70 hover:text-white transition"
                 title={t("Close", "বন্ধ করুন")}
                 aria-label={t("Close", "বন্ধ করুন")}
               >
@@ -133,10 +133,10 @@ export default function AtsCvModal({ onClose, initialLang = "en", standalone = f
         </div>
 
         {/* Dynamic ATS Resume Sheet */}
-        <div className="ats-sheet w-full bg-white text-black p-8 md:p-12 shadow-2xl rounded-2xl border border-gray-200 overflow-hidden font-sans text-[10.5pt] leading-relaxed">
+        <div className="ats-sheet w-full bg-white text-black p-4 sm:p-8 md:p-12 shadow-2xl rounded-none sm:rounded-2xl border-0 sm:border border-gray-200 overflow-hidden font-sans text-[9.4pt] sm:text-[10.5pt] leading-relaxed">
           {/* Header */}
           <header className="text-center border-b-[2px] border-black pb-4 mb-6">
-            <h1 className="text-[24pt] font-bold tracking-tight text-black uppercase leading-tight font-serif">
+            <h1 className="text-[18pt] sm:text-[24pt] font-bold tracking-tight text-black uppercase leading-tight font-serif break-anywhere">
               {profile.name[lang]}
             </h1>
             <div className="text-[12pt] font-semibold text-gray-700 tracking-wide mt-1 uppercase font-serif">
@@ -347,7 +347,7 @@ export default function AtsCvModal({ onClose, initialLang = "en", standalone = f
                 <h2 className="text-[12pt] font-bold border-b border-black uppercase tracking-wider pb-0.5 mb-2 font-serif text-black">
                   {t("Personal Details", "ব্যক্তিগত তথ্য")}
                 </h2>
-                <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[10pt] text-gray-800">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-[9.6pt] sm:text-[10pt] text-gray-800">
                   {profile.personalDetails.gender && (
                     <div>
                       <span className="font-semibold">{t("Gender:", "লিঙ্গ:")}</span> {profile.personalDetails.gender[lang]}
