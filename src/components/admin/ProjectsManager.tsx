@@ -3,6 +3,7 @@ import { useStore } from "../../lib/store"
 import { uploadImage } from "../../lib/supabase"
 import { type Lang } from "../../lib/data"
 import { Plus, Trash2, ArrowUp, ArrowDown, Edit2, Check, X, Upload, Loader } from "lucide-react"
+import { toast } from "sonner"
 
 const t = (en: string, bn: string, lang: Lang) => (lang === "bn" ? bn : en)
 
@@ -82,7 +83,7 @@ export default function ProjectsManager({ lang }: { lang: Lang }) {
 
   const handleSaveItem = async () => {
     if (!currentItem.title.en.trim() || !currentItem.blurb.en.trim()) {
-      alert(t("Title and Blurb/Short Description are required!", "শিরোনাম এবং সংক্ষিপ্ত বিবরণ পূরণ করা আবশ্যক!", lang))
+      toast.error(t("Title and Blurb/Short Description are required!", "শিরোনাম এবং সংক্ষিপ্ত বিবরণ পূরণ করা আবশ্যক!", lang))
       return
     }
 
@@ -132,7 +133,7 @@ export default function ProjectsManager({ lang }: { lang: Lang }) {
         setCurrentItem((prev) => ({ ...prev, images: [...(prev.images || []), ...galleryUrls] }))
       }
     } catch (err: any) {
-      alert(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
+      toast.error(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
     } finally {
       setUploading(false)
     }
@@ -151,7 +152,7 @@ export default function ProjectsManager({ lang }: { lang: Lang }) {
       const currentGallery = currentItem.images || []
       setCurrentItem((prev) => ({ ...prev, images: [...currentGallery, ...urls] }))
     } catch (err: any) {
-      alert(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
+      toast.error(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
     } finally {
       setUploadingGallery(false)
     }

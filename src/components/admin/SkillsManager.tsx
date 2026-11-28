@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useStore } from "../../lib/store"
 import { type Lang } from "../../lib/data"
 import { Plus, Trash2, ArrowUp, ArrowDown, Edit2 } from "lucide-react"
+import { toast } from "sonner"
 
 const t = (en: string, bn: string, lang: Lang) => (lang === "bn" ? bn : en)
 
@@ -41,7 +42,7 @@ export default function SkillsManager({ lang }: { lang: Lang }) {
 
   const handleSaveItem = async () => {
     if (!currentItem.name.trim()) {
-      alert(t("Skill name is required!", "দক্ষতার নাম পূরণ করা আবশ্যক!", lang))
+      toast.error(t("Skill name is required!", "দক্ষতার নাম পূরণ করা আবশ্যক!", lang))
       return
     }
 
@@ -78,7 +79,7 @@ export default function SkillsManager({ lang }: { lang: Lang }) {
     e.preventDefault()
     if (!newTool.trim()) return
     if (tools.includes(newTool.trim())) {
-      alert(t("Tool already exists!", "এই টুলটি ইতিমধ্যে রয়েছে!", lang))
+      toast.error(t("Tool already exists!", "এই টুলটি ইতিমধ্যে রয়েছে!", lang))
       return
     }
     const updatedTools = [...tools, newTool.trim()]

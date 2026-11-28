@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useStore } from "../../lib/store"
 import { type Lang } from "../../lib/data"
 import { Plus, Trash2, ArrowUp, ArrowDown, Edit2, Check, X } from "lucide-react"
+import { toast } from "sonner"
 
 const t = (en: string, bn: string, lang: Lang) => (lang === "bn" ? bn : en)
 
@@ -54,7 +55,7 @@ export default function ServicesManager({ lang }: { lang: Lang }) {
 
   const handleSaveItem = async () => {
     if (!currentItem.title.en.trim() || !currentItem.desc.en.trim()) {
-      alert(t("Title and description are required!", "শিরোনাম এবং বিবরণ পূরণ করা আবশ্যক!", lang))
+      toast.error(t("Title and description are required!", "শিরোনাম এবং বিবরণ পূরণ করা আবশ্যক!", lang))
       return
     }
 

@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useStore } from "../../lib/store"
 import { type Lang } from "../../lib/data"
 import { Plus, Trash2, ArrowUp, ArrowDown, Edit2, Check, X } from "lucide-react"
+import { toast } from "sonner"
 
 const t = (en: string, bn: string, lang: Lang) => (lang === "bn" ? bn : en)
 
@@ -42,7 +43,7 @@ export default function EducationManager({ lang }: { lang: Lang }) {
 
   const handleSaveItem = async () => {
     if (!currentItem.degree.en.trim() || !currentItem.school.trim()) {
-      alert(t("Degree and School are required!", "ডিগ্রি এবং শিক্ষা প্রতিষ্ঠান পূরণ করা আবশ্যক!", lang))
+      toast.error(t("Degree and School are required!", "ডিগ্রি এবং শিক্ষা প্রতিষ্ঠান পূরণ করা আবশ্যক!", lang))
       return
     }
 

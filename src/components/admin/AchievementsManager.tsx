@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useStore } from "../../lib/store"
 import { type Lang } from "../../lib/data"
 import { Plus, Trash2, ArrowUp, ArrowDown, Edit2, Check, X } from "lucide-react"
+import { toast } from "sonner"
 
 const t = (en: string, bn: string, lang: Lang) => (lang === "bn" ? bn : en)
 
@@ -36,7 +37,7 @@ export default function AchievementsManager({ lang }: { lang: Lang }) {
 
   const handleSaveItem = async () => {
     if (!currentItem.en.trim() || !currentItem.bn.trim()) {
-      alert(t("Both English and Bangla achievements are required!", "ইংরেজি ও বাংলা উভয় বিবরণী পূরণ করা আবশ্যক!", lang))
+      toast.error(t("Both English and Bangla achievements are required!", "ইংরেজি ও বাংলা উভয় বিবরণী পূরণ করা আবশ্যক!", lang))
       return
     }
 

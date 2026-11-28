@@ -3,6 +3,7 @@ import { useStore } from "../../lib/store"
 import { uploadImage } from "../../lib/supabase"
 import { type Lang } from "../../lib/data"
 import { Plus, Trash2, ArrowUp, ArrowDown, Edit2, Check, X, Upload, Loader } from "lucide-react"
+import { toast } from "sonner"
 
 const t = (en: string, bn: string, lang: Lang) => (lang === "bn" ? bn : en)
 
@@ -57,7 +58,7 @@ export default function BlogManager({ lang }: { lang: Lang }) {
         setCurrentItem((prev) => ({ ...prev, images: [...(prev.images || []), ...galleryUrls] }))
       }
     } catch (err: any) {
-      alert(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
+      toast.error(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
     } finally {
       setUploadingImageState(false)
     }
@@ -76,7 +77,7 @@ export default function BlogManager({ lang }: { lang: Lang }) {
       const currentGallery = currentItem.images || []
       setCurrentItem((prev) => ({ ...prev, images: [...currentGallery, ...urls] }))
     } catch (err: any) {
-      alert(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
+      toast.error(t("Upload failed: ", "আপলোড ব্যর্থ হয়েছে: ", lang) + err.message)
     } finally {
       setUploadingGallery(false)
     }
@@ -133,7 +134,7 @@ export default function BlogManager({ lang }: { lang: Lang }) {
 
   const handleSaveItem = async () => {
     if (!currentItem.title.en.trim() || !currentItem.slug.trim()) {
-      alert(t("Title and Slug are required!", "শিরোনাম এবং স্ল্যাগ পূরণ করা আবশ্যক!", lang))
+      toast.error(t("Title and Slug are required!", "শিরোনাম এবং স্ল্যাগ পূরণ করা আবশ্যক!", lang))
       return
     }
 
@@ -150,13 +151,13 @@ export default function BlogManager({ lang }: { lang: Lang }) {
     if (isNew) {
       // Check for duplicate slugs
       if (updatedList.some((b) => b.slug === formattedSlug)) {
-        alert(t("Slug already exists! Please use a unique slug.", "স্ল্যাগ ইতিমধ্যে রয়েছে! অনুগ্রহ করে একটি ইউনিক স্ল্যাগ ব্যবহার করুন।", lang))
+        toast.error(t("Slug already exists! Please use a unique slug.", "স্ল্যাগ ইতিমধ্যে রয়েছে! অনুগ্রহ করে একটি ইউনিক স্ল্যাগ ব্যবহার করুন।", lang))
         return
       }
       updatedList.push(itemToSave)
     } else if (editingIdx !== null && editingIdx >= 0) {
       if (updatedList.some((b, idx) => b.slug === formattedSlug && idx !== editingIdx)) {
-        alert(t("Slug already exists! Please use a unique slug.", "স্ল্যাগ ইতিমধ্যে রয়েছে! অনুগ্রহ করে একটি ইউনিক স্ল্যাগ ব্যবহার করুন।", lang))
+        toast.error(t("Slug already exists! Please use a unique slug.", "স্ল্যাগ ইতিমধ্যে রয়েছে! অনুগ্রহ করে একটি ইউনিক স্ল্যাগ ব্যবহার করুন।", lang))
         return
       }
       updatedList[editingIdx] = itemToSave

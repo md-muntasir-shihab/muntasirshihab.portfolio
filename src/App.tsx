@@ -2,7 +2,7 @@ import { BrowserRouter, Routes, Route, useLocation, Link, useParams, Navigate } 
 import { useEffect, useState, useMemo, useContext, useRef, lazy, Suspense } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import { PageShell, PageTransition, MagicCard, ShimmerButton, SectionHeading, StatTicker, ThemeProvider, ThemeCtx, Navbar, Footer, ScrollProgress, BackToTop } from "./components/ui-kit"
-import { profile, experience, skills, projects, blogPosts, testimonials, services, education, achievements, type Lang, ADMIN_SLUG } from "./lib/data"
+import { type Lang, ADMIN_SLUG } from "./lib/data"
 import { StoreProvider, useStore, sanitize, ADMIN_2FA_PASSPHRASE } from "./lib/store"
 import { supabase } from "./lib/supabase"
 import { useAuth, AuthProvider } from "./hooks/useAuth"
@@ -25,8 +25,9 @@ const EducationManager = lazy(() => import("./components/admin/EducationManager"
 const SkillsManager = lazy(() => import("./components/admin/SkillsManager"))
 const ProjectsManager = lazy(() => import("./components/admin/ProjectsManager"))
 const AchievementsManager = lazy(() => import("./components/admin/AchievementsManager"))
-const SectionsManager = lazy(() => import("./components/admin/SectionsManager"))
+const ServicesManager = lazy(() => import("./components/admin/ServicesManager"))
 const PageBackgroundsManager = lazy(() => import("./components/admin/PageBackgroundsManager"))
+const SectionsManager = lazy(() => import("./components/admin/SectionsManager"))
 const TestimonialsManager = lazy(() => import("./components/admin/TestimonialsManager"))
 const ContactHireManager = lazy(() => import("./components/admin/ContactHireManager"))
 const BlogManager = lazy(() => import("./components/admin/BlogManager"))
@@ -39,7 +40,7 @@ import confetti from "canvas-confetti"
 import {
   ArrowUpRight, Code2, Star, Calendar, Send, MapPin, Clock,
   ShieldCheck, Lock, UserCheck, Phone, Mail, MessageCircle, Menu, Bell, ChevronRight, ChevronDown, AlertTriangle,
-  X, ChevronLeft, Globe, GraduationCap, Award, Download
+  X, ChevronLeft, Globe, GraduationCap, Award, Download, FileText, Eye
 } from "lucide-react"
 
 // Social brand icons (inline SVG - brand-colored)
@@ -469,6 +470,13 @@ function PublicApp({ lang, setLang }:{ lang:Lang, setLang:(l:Lang)=>void }){
   const location = useLocation()
   const [selectedProject, setSelectedProject] = useState<any | null>(null)
   const [selectedBlog, setSelectedBlog] = useState<any | null>(null)
+  const { visibility } = useStore()
+
+  // A section switched off in Admin → Site → Page Sections disappears from the
+  // navbar (see Navbar) *and* from its own URL, so the toggle really means
+  // "hidden", not just "hidden from the homepage".
+  const gate = (key: keyof typeof visibility, node: React.ReactNode) =>
+    visibility[key] === false ? <Navigate to="/" replace /> : node
 
   return (
     <div className="relative min-h-screen">
@@ -478,13 +486,13 @@ function PublicApp({ lang, setLang }:{ lang:Lang, setLang:(l:Lang)=>void }){
         <Routes location={location} key={location.pathname}>
           <Route path="/" element={<HomePage lang={lang} setLang={setLang} onSelectProject={setSelectedProject} />} />
           <Route path="/about" element={<AboutPage lang={lang} setLang={setLang} />} />
-          <Route path="/experience" element={<ExperiencePage lang={lang} setLang={setLang} />} />
-          <Route path="/skills" element={<SkillsPage lang={lang} setLang={setLang} />} />
-          <Route path="/projects" element={<ProjectsPage lang={lang} setLang={setLang} onSelectProject={setSelectedProject} />} />
-          <Route path="/blog" element={<BlogPage lang={lang} setLang={setLang} onSelectBlog={setSelectedBlog} />} />
-          <Route path="/blog/:slug" element={<BlogDetail lang={lang} setLang={setLang} />} />
-          <Route path="/testimonials" element={<TestimonialsPage lang={lang} setLang={setLang} />} />
-          <Route path="/recommendations" element={<RecommendationsPage lang={lang} setLang={setLang} />} />
+          <Route path="/experience" element={gate("experience", <ExperiencePage lang={lang} setLang={setLang} />)} />
+          <Route path="/skills" element={gate("skills", <SkillsPage lang={lang} setLang={setLang} />)} />
+          <Route path="/projects" element={gate("projects", <ProjectsPage lang={lang} setLang={setLang} onSelectProject={setSelectedProject} />)} />
+          <Route path="/blog" element={gate("blog", <BlogPage lang={lang} setLang={setLang} onSelectBlog={setSelectedBlog} />)} />
+          <Route path="/blog/:slug" element={gate("blog", <BlogDetail lang={lang} setLang={setLang} />)} />
+          <Route path="/testimonials" element={gate("testimonials", <TestimonialsPage lang={lang} setLang={setLang} />)} />
+          <Route path="/recommendations" element={gate("recommendations", <RecommendationsPage lang={lang} setLang={setLang} />)} />
           <Route path="/hire-me" element={<Navigate to="/contact" replace />} />
           <Route path="/contact" element={<ContactPage lang={lang} setLang={setLang} />} />
           <Route path="/cv" element={<CvPage lang={lang} setLang={setLang} />} />
@@ -520,8 +528,10 @@ function HomePage({ lang, setLang, onSelectProject }:{lang:Lang,setLang:(l:Lang)
           <div className="grid lg:grid-cols-[1.3fr_.7fr] gap-10 lg:gap-14 items-start">
             <div>
               <div className="inline-flex items-center gap-2 text-[10.5px] font-mono uppercase tracking-[0.16em] text-[var(--muted)]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#3f9d5a]" />
-                {t(hireMe.status.en, hireMe.status.bn, lang)}
+                <span className={`w-1.5 h-1.5 rounded-full ${hireMe.available === false ? "bg-[#b9a06a]" : "bg-[#3f9d5a]"}` } />
+                {hireMe.available === false
+                  ? t("Not taking new work right now", "এই মুহূর্তে নতুন কাজ নিচ্ছি না", lang)
+                  : t(hireMe.status.en, hireMe.status.bn, lang)}
               </div>
 
               <h1 className="mt-6 h-display text-[40px] sm:text-[52px] md:text-[60px] text-[var(--ink)]">
@@ -1094,7 +1104,12 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
     const emailCfg = {
       resendApiKey: emailSettings.resendApiKey || hireMe.resendApiKey || undefined,
       emailFrom: emailSettings.fromEmail || hireMe.emailFrom || undefined,
-      emailTo: emailSettings.adminEmail || hireMe.emailTo || undefined
+      emailTo: emailSettings.adminEmail || hireMe.emailTo || undefined,
+      // These were editable in the admin panel but never used before.
+      fromName: emailSettings.fromName || undefined,
+      replyTo: emailSettings.replyTo || undefined,
+      footerText: emailSettings.footerText || undefined,
+      signatureHtml: emailSettings.signatureHtml || undefined,
     }
 
     const compileTemplate = (subjectTpl: string, bodyTpl: string, vars: Record<string, string>) => {
@@ -1298,14 +1313,21 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
           <div className="space-y-6">
             <MagicCard>
               <div className="flex items-center gap-3 mb-4">
-                <span className="relative flex h-3 w-3"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#3f9d5a] opacity-75"></span><span className="relative inline-flex rounded-full h-3 w-3 bg-[#3f9d5a]"></span></span>
-                <div className="text-[15.7px] font-[610] text-[#3f9d5a]">{hireMe.status[lang]}</div>
+                <span className="relative flex h-3 w-3">
+                  <span className={`animate-ping absolute inline-flex h-full w-full rounded-full ${hireMe.available === false ? "bg-[#b9a06a]" : "bg-[#3f9d5a]"} opacity-75`}></span>
+                  <span className={`relative inline-flex rounded-full h-3 w-3 ${hireMe.available === false ? "bg-[#b9a06a]" : "bg-[#3f9d5a]"}`}></span>
+                </span>
+                <div className={`text-[15.7px] font-[610] ${hireMe.available === false ? "text-[#8a7a52]" : "text-[#3f9d5a]"}`}>
+                  {hireMe.available === false ? t("Currently unavailable", "এই মুহূর্তে অনুপলব্ধ", lang) : hireMe.status[lang]}
+                </div>
               </div>
               <div className={`grid sm:grid-cols-2 gap-4 text-[13.4px] ${lt?"text-[var(--muted)]":"text-[#c2c6d3]"}`}>
-                <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Work Type","কাজের ধরন",lang)}</div><div className="mt-1">{hireMe.workType.join(" | ")}</div></div>
-                <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Mode","মোড",lang)}</div><div className="mt-1">{hireMe.workMode.join(" | ")}</div></div>
-                <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Notice","নোটিশ",lang)}</div><div className="mt-1">{hireMe.notice[lang]}</div></div>
-                <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Timezone","টাইমজোন",lang)}</div><div className="mt-1">{hireMe.timezone}</div></div>
+                {hireMe.workType?.length ? <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Work Type","কাজের ধরন",lang)}</div><div className="mt-1">{hireMe.workType.join(" | ")}</div></div> : null}
+                {hireMe.workMode?.length ? <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Mode","মোড",lang)}</div><div className="mt-1">{hireMe.workMode.join(" | ")}</div></div> : null}
+                {hireMe.notice?.[lang] ? <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Notice","নোটিশ",lang)}</div><div className="mt-1">{hireMe.notice[lang]}</div></div> : null}
+                {hireMe.timezone ? <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Timezone","টাইমজোন",lang)}</div><div className="mt-1">{hireMe.timezone}</div></div> : null}
+                {hireMe.hours ? <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Working Hours","কাজের সময়",lang)}</div><div className="mt-1">{hireMe.hours}</div></div> : null}
+                {hireMe.salary?.show && hireMe.salary?.range ? <div><div className={lt?"text-[var(--muted)]":"text-[var(--muted)]"}>{t("Expected Salary","প্রত্যাশিত বেতন",lang)}</div><div className="mt-1">{hireMe.salary.range}</div></div> : null}
               </div>
               <div className="flex flex-wrap gap-2 mt-5">
                 {hireMe.stack.map(s=><span key={s} className={`text-[11.7px] px-[10px] py-[5px] rounded-full ${lt?"bg-[var(--surface-2)] text-[var(--accent)] border border-[var(--line)]":"bg-white/[.05] border border-white/[.08] text-[var(--accent)]"}`}>{s}</span>)}
@@ -1326,8 +1348,15 @@ function ContactPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
             <MagicCard>
               <div className={`text-[12px] font-mono mb-3 ${lt?"text-[var(--accent)]":"text-[var(--accent)]"}`}>{t("QUICK ACTIONS","দ্রুত যোগাযোগ",lang)}</div>
               <div className="space-y-3 text-[14px]">
-                <a href={hireMe.calendly} target="_blank" rel="noreferrer" className="flex items-center justify-between w-full px-4 py-[12px] rounded-[13px] bg-[var(--ink)] text-[var(--ink)] font-[630]"><span className="flex items-center gap-2"><Calendar size={16}/> {t("Schedule a Call","কল শিডিউল করুন",lang)}</span><ArrowUpRight size={16}/></a>
-                <a href={`https://wa.me/${hireMe.whatsapp}`} target="_blank" rel="noreferrer" className={`flex items-center justify-between w-full px-4 py-[12px] rounded-[13px] ${lt?"bg-white border border-[var(--line)]":"glass"}`}>{t("WhatsApp Now","হোয়াটসঅ্যাপ করুন",lang)} <ArrowUpRight size={16}/></a>
+                {hireMe.calendly ? (
+                  <a href={hireMe.calendly} target="_blank" rel="noreferrer" className="flex items-center justify-between w-full px-4 py-[12px] rounded-[13px] bg-[var(--ink)] text-[var(--ink)] font-[630]"><span className="flex items-center gap-2"><Calendar size={16}/> {t("Schedule a Call","কল শিডিউল করুন",lang)}</span><ArrowUpRight size={16}/></a>
+                ) : null}
+                {hireMe.whatsapp ? (
+                  <a href={`https://wa.me/${String(hireMe.whatsapp).replace(/[^0-9]/g, "")}`} target="_blank" rel="noreferrer" className={`flex items-center justify-between w-full px-4 py-[12px] rounded-[13px] ${lt?"bg-white border border-[var(--line)]":"glass"}`}><span className="flex items-center gap-2"><MessageCircle size={16}/> {t("WhatsApp Now","হোয়াটসঅ্যাপ করুন",lang)}</span> <ArrowUpRight size={16}/></a>
+                ) : null}
+                {!hireMe.calendly && !hireMe.whatsapp && (
+                  <a href={`mailto:${profile.email}`} className={`flex items-center justify-between w-full px-4 py-[12px] rounded-[13px] ${lt?"bg-white border border-[var(--line)]":"glass"}`}>{t("Email Me","ইমেইল করুন",lang)} <ArrowUpRight size={16}/></a>
+                )}
               </div>
             </MagicCard>
           </div>
@@ -1490,7 +1519,12 @@ function CvPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
       const emailCfg = {
         resendApiKey: emailSettings.resendApiKey || hireMe.resendApiKey || undefined,
         emailFrom: emailSettings.fromEmail || hireMe.emailFrom || undefined,
-        emailTo: emailSettings.adminEmail || hireMe.emailTo || undefined
+        emailTo: emailSettings.adminEmail || hireMe.emailTo || undefined,
+        // These were editable in the admin panel but never used before.
+        fromName: emailSettings.fromName || undefined,
+        replyTo: emailSettings.replyTo || undefined,
+        footerText: emailSettings.footerText || undefined,
+        signatureHtml: emailSettings.signatureHtml || undefined,
       }
 
       if (runCvEmail) {
@@ -1573,35 +1607,33 @@ const ADMIN_MENU: { key: string; to: string; label: string; children?: { key: st
     { key: "profile", to: "/profile", label: "Profile Editor|প্রোফাইল এডিটর" },
     { key: "experience", to: "/experience", label: "Experience|অভিজ্ঞতা" },
     { key: "education", to: "/education", label: "Education|শিক্ষা" },
-    { key: "skills", to: "/skills", label: "Skills|দক্ষতা" },
+    { key: "skills", to: "/skills", label: "Skills & Tools|দক্ষতা ও টুলস" },
     { key: "achievements", to: "/achievements", label: "Achievements|অর্জনসমূহ" },
-    { key: "cv", to: "/cv", label: "CV Manager|সিভি ম্যানেজার" },
+    { key: "cv", to: "/cv", label: "CV Files|সিভি ফাইল" },
   ]},
   { key: "content", to: "/projects", label: "Content|কনটেন্ট", children: [
     { key: "projects", to: "/projects", label: "Projects|প্রজেক্ট" },
     { key: "blog", to: "/blog", label: "Blog|ব্লগ" },
+    { key: "services", to: "/services", label: "Services|সার্ভিস" },
     { key: "recs", to: "/recs", label: "Testimonials|প্রশংসাপত্র" },
   ]},
-  { key: "contact", to: "/contact", label: "Contact|যোগাযোগ", children: [
-    { key: "contact", to: "/contact", label: "Contact & Hire|যোগাযোগ ও নিয়োগ" },
-    { key: "messages", to: "/messages", label: "Messages|মেসেজসমূহ" },
-  ]},
-  { key: "pagesettings", to: "/sections", label: "Page Settings|পেজ সেটিংস", children: [
-    { key: "sections", to: "/sections", label: "Sections|সেকশনসমূহ" },
-    { key: "bg", to: "/bg", label: "Page Backgrounds|পেজ ব্যাকগ্রাউন্ড" },
-    { key: "media", to: "/media", label: "Media Library|মিডিয়া গ্যালারি" },
-  ]},
-  { key: "analytics", to: "/analytics", label: "Analytics|অ্যানালিটিক্স" },
-  { key: "email", to: "/email", label: "Email Manager|ইমেইল ম্যানেজার", children: [
-    { key: "email", to: "/email", label: "Dashboard|ড্যাশবোর্ড" },
-    { key: "email/contacts", to: "/email/contacts", label: "Contacts CRM|কনট্যাক্টস CRM" },
-    { key: "email/compose", to: "/email/compose", label: "Compose|কম্পোজ" },
+  { key: "messages", to: "/messages", label: "Messages|মেসেজসমূহ" },
+  { key: "email", to: "/email/settings", label: "Email|ইমেইল", children: [
+    { key: "email/settings", to: "/email/settings", label: "Settings & API Key|সেটিংস ও API কী" },
     { key: "email/templates", to: "/email/templates", label: "Templates|টেমপ্লেটসমূহ" },
-    { key: "email/logs", to: "/email/logs", label: "Email Logs|ইমেইল লগস" },
-    { key: "email/settings", to: "/email/settings", label: "Email Settings|ইমেইল সেটিংস" },
+    { key: "email/logs", to: "/email/logs", label: "Sent Log|পাঠানো লগ" },
+    { key: "email/contacts", to: "/email/contacts", label: "Contacts CRM|কনট্যাক্টস" },
+    { key: "email/compose", to: "/email/compose", label: "Compose|কম্পোজ" },
   ]},
-  { key: "security", to: "/security", label: "Security|সিকিউরিটি" },
-  { key: "cache", to: "/cache", label: "Cache|ক্যাশ" },
+  { key: "site", to: "/sections", label: "Site|সাইট", children: [
+    { key: "sections", to: "/sections", label: "Page Sections|পেজ সেকশন" },
+    { key: "contact", to: "/contact", label: "Contact & Hire|যোগাযোগ ও নিয়োগ" },
+    { key: "backgrounds", to: "/backgrounds", label: "Page Backgrounds|পেজ ব্যাকগ্রাউন্ড" },
+    { key: "media", to: "/media", label: "Media Library|মিডিয়া গ্যালারি" },
+    { key: "analytics", to: "/analytics", label: "Analytics|অ্যানালিটিক্স" },
+    { key: "security", to: "/security", label: "Security|সিকিউরিটি" },
+    { key: "cache", to: "/cache", label: "Cache|ক্যাশ" },
+  ]},
 ]
 
 function AdminApp({ lang, setLang }:{lang:Lang, setLang:(l:Lang)=>void}){
@@ -1695,6 +1727,9 @@ function AdminApp({ lang, setLang }:{lang:Lang, setLang:(l:Lang)=>void}){
           <Link key={item.key} to={`/${ADMIN_SLUG}${item.to}`} onClick={onNav}
             className={`flex items-center justify-between px-3 py-[9px] rounded-[10px] hover:bg-white/[0.045] cursor-pointer transition-colors ${isActive ? "bg-white/[0.06] text-[#f4d386]" : ""}`}>
             <span>{label(item.label)}</span>
+            {item.key === "messages" && unreadCount > 0 && (
+              <span className="min-w-[20px] h-[20px] flex items-center justify-center rounded-full bg-[#e7b84b] text-[#1a1410] text-[10.5px] font-[700] px-1.5">{unreadCount > 99 ? "99+" : unreadCount}</span>
+            )}
           </Link>
         ) : (
           <div key={item.key}>
@@ -1821,7 +1856,8 @@ function AdminPanel({activeKey, lang}:{activeKey:string, lang:Lang}){
     case "dashboard": return <AdminDash lang={lang}/>
     case "profile": return <ProfileEditor lang={lang}/>
     case "sections": return <SectionsManager lang={lang}/>
-    case "bg": return <PageBackgroundsManager lang={lang}/>
+    case "services": return <ServicesManager lang={lang}/>
+    case "backgrounds": return <PageBackgroundsManager lang={lang}/>
     case "experience": return <ExperienceManager lang={lang}/>
     case "education": return <EducationManager lang={lang}/>
     case "skills": return <SkillsManager lang={lang}/>
@@ -2026,14 +2062,11 @@ function AdminSecurity({lang}:{lang:Lang}){
     })
     setCredBusy(false)
     if (result.success) {
-      setCredSuccess(t("Credentials updated successfully! You may need to log in again.", "তথ্য সফলভাবে আপডেট হয়েছে! আবার লগইন করতে হতে পারে।", lang))
-      // If 2FA was active, disable it since password changed (used as XOR key)
-      if (tfaOn) {
-        await updateAdmin2FA({ enabled: false, encryptedSecret: "" })
-        localStorage.removeItem("rm_admin_2fa_enabled")
-        sessionStorage.removeItem("rm_admin_2fa")
-        setCredSuccess(t("Credentials updated! 2FA has been disabled because the password was changed. Please re-enable it.", "তথ্য আপডেট হয়েছে! পাসওয়ার্ড পরিবর্তনের কারণে 2FA নিষ্ক্রিয় হয়েছে। অনুগ্রহ করে আবার চালু করুন।", lang))
-      }
+      setCredSuccess(
+        credForm.newEmail
+          ? t("Updated. Confirm the change from the email Supabase sends to the new address.", "আপডেট হয়েছে। নতুন ঠিকানায় Supabase-এর পাঠানো ইমেইল থেকে কনফার্ম করুন।", lang)
+          : t("Password updated successfully.", "পাসওয়ার্ড সফলভাবে আপডেট হয়েছে।", lang)
+      )
       setCredForm({ newEmail: "", currentPass: "", newPass: "", confirmPass: "" })
     } else {
       setCredErr(result.error || t("Failed to update.", "আপডেট করতে ব্যর্থ।", lang))
@@ -2229,39 +2262,110 @@ function AdminSecurity({lang}:{lang:Lang}){
 
 
 function AdminCache({lang}:{lang:Lang}){
-  const [clearing, setClearing] = useState(false)
-  const handleClearCache = () => {
-    setClearing(true)
-    setTimeout(() => {
-      setClearing(false)
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i)
-        if (key && (key.startsWith("portfolio_") || key.includes("cache"))) {
-          localStorage.removeItem(key)
-        }
+  const [entries,setEntries]=useState<{key:string; bytes:number; expiresAt?:number}[]>([])
+  const [clearing,setClearing]=useState(false)
+
+  const readCache=()=>{
+    const list:{key:string; bytes:number; expiresAt?:number}[]=[]
+    try{
+      for(let i=0;i<localStorage.length;i++){
+        const key=localStorage.key(i)
+        if(!key) continue
+        const isCache = key.startsWith("cache:") || key === "rm_contact_hits"
+        if(!isCache) continue
+        const raw=localStorage.getItem(key)||""
+        let expiresAt:number|undefined
+        try{ const parsed=JSON.parse(raw); if(parsed && typeof parsed.expiresAt==="number") expiresAt=parsed.expiresAt }catch{ /* not json */ }
+        list.push({key,bytes:raw.length,expiresAt})
       }
-      alert(lang === "bn" ? "সকল ক্যাশ সফলভাবে মুছে ফেলা হয়েছে!" : "All cache cleared successfully!")
-    }, 800)
+    }catch{ /* private mode */ }
+    list.sort((a,b)=>a.key.localeCompare(b.key))
+    setEntries(list)
   }
+
+  useEffect(()=>{ readCache() },[])
+
+  const handleClearCache=async()=>{
+    setClearing(true)
+    try{
+      // Only the disposable caches: GitHub stats, contact rate-limit hits, etc.
+      // The content mirror (rm_content_v1) and the admin session are never touched.
+      const keys:string[]=[]
+      for(let i=0;i<localStorage.length;i++){
+        const key=localStorage.key(i)
+        if(key && (key.startsWith("cache:") || key==="rm_contact_hits")) keys.push(key)
+      }
+      keys.forEach(k=>localStorage.removeItem(k))
+      readCache()
+      toast.success(t("Cache cleared — content and login are untouched.","ক্যাশ পরিষ্কার হয়েছে — কনটেন্ট ও লগইন অক্ষত আছে।",lang))
+    }finally{
+      setClearing(false)
+    }
+  }
+
+  const totalBytes=entries.reduce((n,e)=>n+e.bytes,0)
+  const mirrorBytes=(()=>{ try{ return (localStorage.getItem("rm_content_v1")||"").length }catch{ return 0 } })()
+
   return (
-    <div className="space-y-5">
-      <div className="text-[24px] font-[720]">{t("Cache Manager","ক্যাশ ম্যানেজার",lang)}</div>
-      <div className="glass rounded-[18px] p-5 space-y-2 text-[12.8px] text-[#b5bac7] font-mono">
-        <div>github:stats → HIT · 42m TTL</div>
-        <div>portfolio:public → HIT · 3m TTL</div>
-        <div>rate:contact:IP → 1/5 used</div>
+    <div className="space-y-5 max-w-2xl">
+      <div>
+        <h2 className="text-[24px] font-[720]">{t("Cache","ক্যাশ",lang)}</h2>
+        <p className="text-[13px] text-[#7e8391] mt-1.5">
+          {t("These are disposable caches (GitHub stats, rate-limit counters). Clearing them never touches your content or your login.",
+             "এগুলো অস্থায়ী ক্যাশ (GitHub স্ট্যাটস, রেট-লিমিট কাউন্টার)। পরিষ্কার করলে আপনার কনটেন্ট বা লগইন মুছবে না।",lang)}
+        </p>
       </div>
-      <button 
+
+      <div className="glass rounded-[16px] p-4">
+        <div className="flex items-center justify-between text-[11.5px] font-mono text-[#8f94a2] pb-3 border-b border-white/[0.06]">
+          <span>{t("KEY","কী",lang)}</span>
+          <span>{entries.length} {t("entries","টি",lang)} · {(totalBytes/1024).toFixed(1)} KB</span>
+        </div>
+        {entries.length===0 ? (
+          <div className="py-6 text-center text-[12.5px] text-[#7e8391]">{t("No cached entries.","কোনো ক্যাশ নেই।",lang)}</div>
+        ) : (
+          <div className="divide-y divide-white/[0.05]">
+            {entries.map(e=>(
+              <div key={e.key} className="flex items-center justify-between gap-3 py-2.5">
+                <div className="min-w-0">
+                  <div className="text-[12px] font-mono text-[#d5d8e0] truncate">{e.key}</div>
+                  <div className="text-[10.5px] text-[#6f7480] font-mono mt-[2px]">
+                    {(e.bytes/1024).toFixed(1)} KB
+                    {e.expiresAt ? ` · ${e.expiresAt>Date.now() ? Math.ceil((e.expiresAt-Date.now())/60000)+"m"+t(" left"," বাকি",lang) : t("expired","মেয়াদোত্তীর্ণ",lang)}` : ""}
+                  </div>
+                </div>
+                <button onClick={()=>{ localStorage.removeItem(e.key); readCache() }}
+                  className="text-[11px] text-[#9aa0ad] hover:text-[#f29696] transition-colors shrink-0">
+                  {t("Remove","মুছুন",lang)}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="glass rounded-[16px] p-4 flex items-center justify-between gap-4">
+        <div>
+          <div className="text-[12.5px] text-[#e8e9ef]">{t("Offline content copy","অফলাইন কনটেন্ট কপি",lang)}</div>
+          <div className="text-[11px] text-[#7e8391] mt-[2px]">
+            {t("Kept on purpose so an edit is never lost. Managed automatically.","এডিট যাতে না হারায় সেজন্য রাখা হয়। অটো ম্যানেজড।",lang)}
+          </div>
+        </div>
+        <div className="text-[11.5px] font-mono text-[#8f94a2]">{(mirrorBytes/1024).toFixed(1)} KB</div>
+      </div>
+
+      <button
         onClick={handleClearCache}
-        disabled={clearing}
-        className="px-5 h-10 rounded-full bg-[#e7b84b] text-[#1a1410] font-[650] text-[13px] cursor-pointer hover:brightness-110 transition disabled:opacity-50 flex items-center gap-1.5"
+        disabled={clearing || entries.length===0}
+        className="px-5 h-10 rounded-full bg-[#e7b84b] text-[#15121a] font-[650] text-[13px] cursor-pointer hover:brightness-110 transition disabled:opacity-50 flex items-center gap-1.5"
       >
         {clearing && <span className="w-3.5 h-3.5 border-2 border-black/40 border-t-black rounded-full animate-spin"/>}
-        {t("Clear All Cache","সব ক্যাশ পরিষ্কার",lang)}
+        {t("Clear cached data","ক্যাশ ডাটা পরিষ্কার করুন",lang)}
       </button>
     </div>
   )
 }
+
 function AdminLogin({lang}:{lang:Lang}){
   const [email,setEmail]=useState("")
   const [pass,setPass]=useState("")
@@ -2377,104 +2481,105 @@ function Admin2FA({onVerify}:{onVerify:()=>void}){
 }
 
 function AdminDash({lang}:{lang:Lang}){
-  const { messages, cvCount, visibility } = useStore()
-  const tfaOn = localStorage.getItem("rm_admin_2fa_enabled") === "1"
+  const { messages, cvCount, projects, services, blogPosts, skills, visibility, admin_2fa } = useStore()
+  const { user } = useAuth()
+  const tfaOn = admin_2fa?.enabled === true || localStorage.getItem("rm_admin_2fa_enabled") === "1"
+  const unread = messages.filter(m=>!m.read).length
+  const hiddenSections = Object.values(visibility).filter(v=>v===false).length
+
+  const stats = [
+    { label: t("Unread messages","অপঠিত মেসেজ",lang), value: unread, to: "/messages" },
+    { label: t("Total messages","মোট মেসেজ",lang), value: messages.length, to: "/messages" },
+    { label: t("CV downloads","CV ডাউনলোড",lang), value: cvCount, to: "/analytics" },
+    { label: t("Projects","প্রজেক্ট",lang), value: projects.length, to: "/projects" },
+  ]
+
+  const shortcuts = [
+    { to: "/profile", en: "Edit profile", bn: "প্রোফাইল এডিট", icon: <UserCheck size={15}/> },
+    { to: "/projects", en: "Projects", bn: "প্রজেক্ট", icon: <Code2 size={15}/> },
+    { to: "/blog", en: "Blog posts", bn: "ব্লগ পোস্ট", icon: <FileText size={15}/> },
+    { to: "/services", en: "Services", bn: "সার্ভিস", icon: <Star size={15}/> },
+    { to: "/email/settings", en: "Email settings", bn: "ইমেইল সেটিংস", icon: <Mail size={15}/> },
+    { to: "/sections", en: "Page sections", bn: "পেজ সেকশন", icon: <Eye size={15}/> },
+  ]
+
   return (
-    <div className="space-y-6">
-      <div className="relative overflow-hidden glass rounded-[20px] p-6 sm:p-8 mb-2">
-        <div className="absolute -top-16 -right-16 w-[200px] h-[200px] rounded-full opacity-30 blur-[60px]" style={{background:"radial-gradient(circle, #e7b84b, transparent)"}}/>
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="text-[22px] md:text-[26px] font-[720] tracking-[-0.015em] text-white">
-              {t("Welcome back, ","স্বাগতম, ",lang)} <span className="gold-text">{profile.firstName}</span>!
-            </div>
-            <div className="text-[13px] text-[#9aa0ad] mt-1.5">
-              {t("Here's what's happening with your portfolio today.","আজ আপনার পোর্টফোলিওর সর্বশেষ অবস্থা এখানে দেওয়া হলো।",lang)}
-            </div>
+    <div className="space-y-5">
+      <div className="glass rounded-[18px] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="text-[21px] font-[700] tracking-[-0.015em] text-white">
+            {t("Welcome back","স্বাগতম",lang)}{user?.email ? `, ${user.email.split("@")[0]}` : ""}
           </div>
-          <div className="flex gap-3">
-             <Link to={`/${ADMIN_SLUG}/messages`} className="px-4 py-2.5 rounded-full bg-[#e7b84b] text-[#15121a] font-[650] text-[12.5px] hover:brightness-[1.1] transition-all">{t("View Messages","মেসেজ দেখুন",lang)}</Link>
-             <Link to="/" target="_blank" className="px-4 py-2.5 rounded-full bg-white/[0.05] border border-white/[0.1] text-[#c5c9d5] hover:bg-white/[0.1] hover:text-white font-[600] text-[12.5px] transition-colors">{t("View Site","সাইট দেখুন",lang)}</Link>
+          <div className="text-[12.5px] text-[#9aa0ad] mt-1">
+            {t("Everything you change here goes straight to the database.","এখানে যা বদলাবেন সব সরাসরি ডাটাবেসে যাবে।",lang)}
           </div>
         </div>
+        <div className="flex gap-2.5">
+          <Link to={`/${ADMIN_SLUG}/messages`} className="px-4 h-9 rounded-full bg-[#e7b84b] text-[#15121a] font-[650] text-[12.5px] hover:brightness-110 transition flex items-center">
+            {t("Inbox","ইনবক্স",lang)}{unread?` (${unread})`:""}
+          </Link>
+          <Link to="/" target="_blank" className="px-4 h-9 rounded-full bg-white/[0.05] border border-white/[0.1] text-[#c5c9d5] hover:bg-white/[0.09] text-[12.5px] font-[600] transition-colors flex items-center">
+            {t("View site","সাইট দেখুন",lang)}
+          </Link>
+        </div>
       </div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {[[t("Unread Messages","অপঠিত মেসেজ",lang),String(messages.filter(m=>!m.read).length)],[t("CV Downloads","CV ডাউনলোড",lang),String(cvCount)],[t("Total Messages","মোট মেসেজ",lang),String(messages.length)],[t("Projects","প্রজেক্ট",lang),String(projects.length)]].map(([k,v])=>(
-          <div key={k} className="glass rounded-[16px] px-4 sm:px-5 py-4"><div className="text-[11px] sm:text-[12px] text-[#a3a7b4] truncate" title={k}>{k}</div><div className="text-[24px] sm:text-[27px] font-[730] gold-text mt-1">{v}</div></div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {stats.map(st=>(
+          <Link key={st.label} to={`/${ADMIN_SLUG}${st.to}`} className="glass rounded-[14px] px-4 py-4 hover:border-[#e7b84b]/30 transition-colors">
+            <div className="text-[11.5px] text-[#9aa0ad] truncate">{st.label}</div>
+            <div className="text-[25px] font-[700] mt-1 text-white">{st.value}</div>
+          </Link>
         ))}
       </div>
-      <div className="grid lg:grid-cols-2 gap-5">
-        <div className="glass rounded-[18px] p-5">
-          <div className="text-[13px] font-mono text-[#e5c371] mb-3">{t("SECTION VISIBILITY (Live)","সেকশন ভিজিবিলিটি (লাইভ)",lang)}</div>
-          <div className="space-y-[10px] text-[13.4px] text-[#c9ccd6]">
-            {Object.entries(visibility).map(([key, val])=>(
-              <div key={key} className="flex items-center justify-between"><span className="capitalize">{key}</span><span className={val?"text-[#6ad08a]":"text-[#f29696]"}>{val?t("Visible","দৃশ্যমান",lang):t("Hidden","গোপন",lang)}</span></div>
-            ))}
-          </div>
-        </div>
-        <div className="glass rounded-[18px] p-5">
-          <div className="text-[13px] font-mono text-[#e5c371] mb-3">{t("MEDIA & ASSETS","মিডিয়া ও অ্যাসেটস",lang)}</div>
-          <div className="space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-full border border-yellow-500/30 overflow-hidden bg-black/40">
-                {profile.avatar ? <img src={profile.avatar} alt="Profile avatar" className="w-full h-full object-cover" /> : <div className="w-full h-full flex items-center justify-center text-[10px]">No Image</div>}
-              </div>
-              <div className="flex-1">
-                <div className="text-[12px] font-[600]">{t("Profile Avatar","প্রোফাইল ছবি",lang)}</div>
-                <div className="text-[10px] text-[#8a8f9c] truncate max-w-[150px]">{profile.avatar || t("Not set","সেট করা নেই",lang)}</div>
-              </div>
-            </div>
-            <div className="text-[11px] text-[#8a8f9c] leading-relaxed p-2.5 rounded-[10px] bg-white/[0.03] border border-white/[0.06]">
-              {t("Paste Image URL in data.ts 'avatar' field to update profile photo.","data.ts এর 'avatar' ফিল্ডে ছবির ইউআরএল পেস্ট করে ছবি পরিবর্তন করুন।",lang)}
-            </div>
-          </div>
-        </div>
-        <div className="glass rounded-[18px] p-5">
-          <div className="text-[13px] font-mono text-[#e5c371] mb-3">{t("CONTENT COUNTS","কন্টেন্ট সংখ্যা",lang)}</div>
-          <div className="space-y-[7px] text-[13px] text-[#c5c9d5]">
-            <div className="flex justify-between"><span>{t("Education","শিক্ষা",lang)}</span><b>{education.length}</b></div>
-            <div className="flex justify-between"><span>{t("Experience","অভিজ্ঞতা",lang)}</span><b>{experience.length}</b></div>
-            <div className="flex justify-between"><span>{t("Skills","দক্ষতা",lang)}</span><b>{skills.length}</b></div>
-            <div className="flex justify-between"><span>{t("Projects","প্রজেক্ট",lang)}</span><b>{projects.length}</b></div>
-            <div className="flex justify-between"><span>{t("Social Links","সোশ্যাল লিংক",lang)}</span><b>{profile.socials.length}</b></div>
-            <div className="flex justify-between"><span>{t("Testimonials","প্রশংসাপত্র",lang)}</span><b>{testimonials.length}</b></div>
-            <div className="flex justify-between"><span>{t("Blog Posts","ব্লগ পোস্ট",lang)}</span><b>{blogPosts.length}</b></div>
-            <div className="flex justify-between"><span>{t("Services","সেবা",lang)}</span><b>{services.length}</b></div>
-            <div className="flex justify-between"><span>{t("Achievements","অর্জন",lang)}</span><b>{achievements.length}</b></div>
-          </div>
-        </div>
-        <div className="glass rounded-[18px] p-5">
-          <div className="text-[13px] font-mono text-[#e5c371] mb-3 flex items-center justify-between">
-            <span>{t("SOCIAL LINKS MANAGER","সোশ্যাল লিংক ম্যানেজার",lang)}</span>
-            <span className="text-[10.5px] text-[#8a8f9c]">{profile.socials.filter(s=>s.enabled!==false && s.url).length}/{profile.socials.length} {t("active","সক্রিয়",lang)}</span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-[8px] text-[12px]">
-            {profile.socials.map(s=>{
-              const active = s.enabled !== false && s.url && s.url.trim() !== ""
-              return (
-                <div key={s.name} className={`px-2.5 py-[7px] rounded-[10px] border flex items-center gap-2 ${active?"bg-white/[0.04] border-white/[0.08]":"bg-white/[0.015] border-white/[0.04] opacity-50"}`}>
-                  <div className="w-6 h-6 rounded-full flex items-center justify-center bg-white/[0.04]" style={{color: s.color || "#e7b84b"}}>
-                    <SocialIcon name={s.name} size={12} customLogo={s.customLogo}/>
-                  </div>
-                  <span className="truncate text-[#c5c9d5] flex-1">{s.name}</span>
-                  <span className={`w-1.5 h-1.5 rounded-full ${active?"bg-[#6ad08a]":"bg-[#f29696]"}`}/>
-                </div>
-              )
-            })}
-          </div>
-          <div className="text-[11px] text-[#8a8f9c] mt-3 leading-relaxed">
-            {t("• Toggle enabled flag to show/hide. Empty URL also auto-hides.","• enabled flag বদলে দেখান/গোপন করুন। URL খালি রাখলেও অটো গোপন হয়।",lang)}<br/>
-            {t("• Upload custom brand logo via customLogo URL field per item.","• প্রতি আইটেমে customLogo URL দিয়ে নিজস্ব ব্র্যান্ড লোগো আপলোড করুন।",lang)}
-          </div>
+
+      <div className="glass rounded-[16px] p-5">
+        <div className="text-[12px] font-mono text-[#8f94a2] mb-3">{t("SHORTCUTS","শর্টকাট",lang)}</div>
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+          {shortcuts.map(sc=>(
+            <Link key={sc.to} to={`/${ADMIN_SLUG}${sc.to}`}
+              className="flex items-center gap-2 px-3 py-2.5 rounded-[10px] bg-white/[0.03] border border-white/[0.06] text-[12.5px] text-[#d5d8e0] hover:bg-white/[0.06] hover:text-white transition-colors">
+              <span className="text-[#e7c66f]">{sc.icon}</span> {t(sc.en, sc.bn, lang)}
+            </Link>
+          ))}
         </div>
       </div>
-      <div className="glass rounded-[18px] p-5">
-        <div className="text-[13px] font-mono text-[#e5c371] mb-3">{t("SECURITY","সিকিউরিটি",lang)}</div>
-        <ul className="text-[13px] text-[#c5c9d5] space-y-[7px]">
-          <li className="flex gap-2"><UserCheck size={15} className={tfaOn?"text-[#6ad08a]":"text-[#9aa0ad]"}/> {tfaOn ? t("2FA: Enabled","2FA: সক্রিয়",lang) : t("2FA: Disabled","2FA: নিষ্ক্রিয়",lang)}</li>
-          <li className="flex gap-2"><ShieldCheck size={15} className="text-[#6ad08a]"/> TOTP: otplib</li>
-          <li>{t("Failed logins (24h): 0","ব্যর্থ লগইন (২৪ঘণ্টা): ০",lang)}</li>
-        </ul>
+
+      <div className="grid lg:grid-cols-2 gap-4">
+        <div className="glass rounded-[16px] p-5">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-[12px] font-mono text-[#8f94a2]">{t("SITE STATUS","সাইট স্ট্যাটাস",lang)}</span>
+            <Link to={`/${ADMIN_SLUG}/sections`} className="text-[11px] text-[#e7c66f] hover:underline">{t("Manage","ম্যানেজ",lang)}</Link>
+          </div>
+          <div className="space-y-2 text-[12.5px] text-[#c5c9d5]">
+            <div className="flex justify-between"><span>{t("Visible sections","দৃশ্যমান সেকশন",lang)}</span><b className="text-white">{Object.keys(visibility).length - hiddenSections}</b></div>
+            <div className="flex justify-between"><span>{t("Hidden sections","লুকানো সেকশন",lang)}</span><b className={hiddenSections?"text-[#f0c96a]":"text-white"}>{hiddenSections}</b></div>
+            <div className="flex justify-between"><span>{t("Blog posts","ব্লগ পোস্ট",lang)}</span><b className="text-white">{blogPosts.length}</b></div>
+            <div className="flex justify-between"><span>{t("Services","সার্ভিস",lang)}</span><b className="text-white">{services.length}</b></div>
+            <div className="flex justify-between"><span>{t("Skills","দক্ষতা",lang)}</span><b className="text-white">{skills.length}</b></div>
+          </div>
+        </div>
+
+        <div className="glass rounded-[16px] p-5">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-[12px] font-mono text-[#8f94a2]">{t("SECURITY","সিকিউরিটি",lang)}</span>
+            <Link to={`/${ADMIN_SLUG}/security`} className="text-[11px] text-[#e7c66f] hover:underline">{t("Manage","ম্যানেজ",lang)}</Link>
+          </div>
+          <div className="space-y-2 text-[12.5px] text-[#c5c9d5]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2"><UserCheck size={14} className="text-[#79c98e]"/> {t("Signed in as","লগইন আছেন",lang)}</span>
+              <b className="text-white text-[12px] truncate max-w-[180px]">{user?.email || "—"}</b>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2"><ShieldCheck size={14} className={tfaOn?"text-[#79c98e]":"text-[#9aa0ad]"}/> {t("Two-factor auth","দুই-ধাপ যাচাই",lang)}</span>
+              <b className={tfaOn?"text-[#79c98e]":"text-[#f0c96a]"}>{tfaOn?t("Enabled","চালু",lang):t("Off","বন্ধ",lang)}</b>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2"><Lock size={14} className="text-[#9aa0ad]"/> {t("Auth provider","অথ প্রোভাইডার",lang)}</span>
+              <b className="text-white">Supabase</b>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   )
