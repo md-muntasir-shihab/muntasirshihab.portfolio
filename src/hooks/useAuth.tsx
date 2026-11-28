@@ -71,11 +71,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const params = new URLSearchParams(rawHash)
     const cleanUrl = window.location.pathname + window.location.search
+    // The recovery screens live inside the admin portal; older mails pointed at
+    // the site root, so make sure the admin lands where the message can be seen.
+    const ensureAdminRoute = () => {
+      const adminPath = `/${ADMIN_SLUG}`
+      if (!window.location.pathname.startsWith(adminPath)) window.location.replace(adminPath)
+    }
 
     const linkError = params.get("error_description") || params.get("error")
     if (linkError) {
       setRecovery({ active: false, error: decodeURIComponent(linkError.replace(/\+/g, " ")) })
       window.history.replaceState(null, "", cleanUrl)
+      ensureAdminRoute()
       return
     }
 
@@ -94,14 +101,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             active: false,
             error: "রিসেট লিংকটা আর কাজ করছে না (মেয়াদ শেষ)। আবার লিংক পাঠান। / This reset link has expired — request a new one.",
           })
+          ensureAdminRoute()
         } else {
           setRecovery({ active: true, error: "" })
-          // Old reset mails pointed at the site root — make sure the recovery
-          // screen (which lives in the admin portal) is what gets rendered.
-          const adminPath = `/${ADMIN_SLUG}`
-          if (!window.location.pathname.startsWith(adminPath)) {
-            window.location.replace(adminPath)
-          }
+          ensureAdminRoute()
         }
       })
       .catch(() => {
@@ -109,6 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           active: false,
           error: "রিসেট লিংকটা ব্যবহার করা গেল না। আবার চেষ্টা করুন। / Could not use the reset link.",
         })
+        ensureAdminRoute()
       })
   }, [])
 
