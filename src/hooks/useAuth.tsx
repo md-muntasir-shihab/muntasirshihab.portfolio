@@ -75,7 +75,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // the site root, so make sure the admin lands where the message can be seen.
     const ensureAdminRoute = () => {
       const adminPath = `/${ADMIN_SLUG}`
-      if (!window.location.pathname.startsWith(adminPath)) window.location.replace(adminPath)
+      if (window.location.pathname.startsWith(adminPath)) return
+      // Client-side hop (no reload) so the recovery state below survives and the
+      // admin sees the message / the "set a new password" form.
+      window.history.replaceState(null, "", adminPath)
+      window.dispatchEvent(new PopStateEvent("popstate"))
     }
 
     const linkError = params.get("error_description") || params.get("error")
