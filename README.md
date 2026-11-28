@@ -195,3 +195,18 @@ Firebase Auth is configured.
 ## 📄 License
 
 MIT © MD Muntasir Shihab
+
+## Deployment
+
+The site is a static SPA (Vite → `dist/`). Two hosting targets are configured:
+
+* **Vercel** — `vercel.json` at the repo root declares the Vite preset, the
+  `dist` output directory and the SPA rewrite (every unknown path renders
+  `index.html`, so deep links such as `/blog/my-post` work on refresh).
+  Production deploys from `main`; project name `mdmuntasirshihab`.
+* **Firebase Hosting** — `firebase.json` (site `muntasirshihab`) with the same
+  rewrite. `npm run build && firebase deploy --only hosting`.
+
+No environment variables are required to build: the public Supabase URL and
+anon key are baked in as fallbacks in `src/lib/supabase.ts`. Set
+`VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` to override them per host.
