@@ -107,10 +107,10 @@ export function PageShell({ bg, children, title, subtitle, description }:{
   }, [title, description, loc.pathname])
 
   return (
-    <div className="relative min-h-screen bg-[var(--bg)] text-[var(--ink)]">
-      <main className="relative z-10 pt-[86px] md:pt-[92px] pb-24">
+    <div className="relative min-h-[100dvh] bg-[var(--bg)] text-[var(--ink)]">
+      <main className="relative z-10 pt-[calc(86px+env(safe-area-inset-top))] md:pt-[calc(92px+env(safe-area-inset-top))] pb-20 sm:pb-24">
         {(title || subtitle) && (
-          <div className="max-w-5xl mx-auto px-5 md:px-8 pt-10 md:pt-14">
+          <div className="max-w-5xl mx-auto px-4 sm:px-5 md:px-8 pt-10 md:pt-14">
             <motion.div initial={{opacity:0,y:10}} animate={{opacity:1,y:0}} transition={{duration:.45}}>
               {subtitle && <div className="kicker mb-3">{subtitle}</div>}
               {title && <h1 className="h-display text-[30px] md:text-[44px] text-[var(--ink)]">{title}</h1>}
@@ -145,12 +145,15 @@ export function Navbar({ lang, setLang }: { lang: Lang, setLang: (l:Lang)=>void 
   const [open, setOpen] = useState(false)
   const {theme, toggle} = useContext(ThemeCtx)
   const { visibility, profile } = useStore()
-  // lock the page behind the mobile menu so the background cannot scroll
+  // lock the page behind the mobile menu so the background cannot scroll,
+  // and let Escape close it (tablets / keyboards)
   useEffect(()=>{
     if(!open) return
     const prev = document.body.style.overflow
     document.body.style.overflow = "hidden"
-    return ()=>{ document.body.style.overflow = prev }
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false) }
+    window.addEventListener("keydown", onKey)
+    return ()=>{ document.body.style.overflow = prev; window.removeEventListener("keydown", onKey) }
   },[open])
   // Nav links auto-hide when the matching section is disabled from the Admin panel
   const nav = [
@@ -165,8 +168,8 @@ export function Navbar({ lang, setLang }: { lang: Lang, setLang: (l:Lang)=>void 
   ].filter(n => n.key===null || (visibility as any)[n.key] !== false)
 
   return (
-    <header className="fixed top-0 inset-x-0 z-40 bg-[var(--bg)]/90 backdrop-blur-md border-b border-[var(--line)]">
-      <div className="max-w-6xl mx-auto px-5 md:px-8 h-[60px] flex items-center justify-between gap-4">
+    <header className="fixed top-0 inset-x-0 z-40 bg-[var(--bg)]/90 backdrop-blur-md border-b border-[var(--line)] pt-[env(safe-area-inset-top)]">
+      <div className="max-w-6xl mx-auto px-4 sm:px-5 md:px-8 h-[60px] flex items-center justify-between gap-2 sm:gap-4">
         <Link to="/" className="flex items-center gap-2.5 min-w-0 group">
           {profile.customLogo ? (
             <img src={profile.customLogo} alt="Logo" className="h-7 w-7 rounded-[5px] object-contain" />
@@ -188,13 +191,13 @@ export function Navbar({ lang, setLang }: { lang: Lang, setLang: (l:Lang)=>void 
         <div className="flex items-center gap-1">
           <button onClick={()=>setLang(lang==='en'?'bn':'en')}
             title={lang==='en'?'Switch to Bangla':'ইংরেজিতে পরিবর্তন করুন'}
-            className="h-9 px-2.5 rounded-[6px] text-[12.5px] font-medium text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] transition-colors">
+            className="h-10 lg:h-9 px-2.5 rounded-[6px] text-[12.5px] font-medium text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] transition-colors">
             {lang==='en'?'বাংলা':'EN'}
           </button>
           <button onClick={toggle}
             title={t("Toggle Theme", "থিম পরিবর্তন করুন", lang)}
             aria-label="Toggle theme"
-            className="w-9 h-9 rounded-[6px] flex items-center justify-center text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] transition-colors">
+            className="w-10 h-10 lg:w-9 lg:h-9 rounded-[6px] flex items-center justify-center text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] transition-colors">
             {theme==="dark" ? <Sun size={15}/> : <Moon size={15}/>}
           </button>
           <Link to="/cv" className="hidden md:inline-flex items-center gap-1.5 h-9 px-3 ml-1 rounded-[6px] bg-[var(--ink)] text-[var(--bg)] text-[12.5px] font-medium hover:opacity-85 transition-opacity">
@@ -203,7 +206,7 @@ export function Navbar({ lang, setLang }: { lang: Lang, setLang: (l:Lang)=>void 
           <button onClick={()=>setOpen(v=>!v)}
             title={t("Toggle Menu", "মেনু পরিবর্তন করুন", lang)}
             aria-label="Toggle menu"
-            className="lg:hidden w-9 h-9 ml-1 rounded-[6px] flex items-center justify-center text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] transition-colors">
+            className="lg:hidden w-10 h-10 ml-0.5 rounded-[6px] flex items-center justify-center text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] transition-colors">
             {open ? <X size={17}/> : <Menu size={17}/>}
           </button>
         </div>
@@ -211,15 +214,15 @@ export function Navbar({ lang, setLang }: { lang: Lang, setLang: (l:Lang)=>void 
 
       {open && (
         <motion.div initial={{opacity:0, y:-6}} animate={{opacity:1,y:0}} transition={{duration:.18}}
-          className="lg:hidden border-t border-[var(--line)] bg-[var(--bg)]">
-          <div className="max-w-6xl mx-auto px-5 py-4 grid grid-cols-2 gap-x-4 gap-y-1 text-[13.5px]">
+          className="lg:hidden border-t border-[var(--line)] bg-[var(--bg)] max-h-[calc(100dvh-60px)] overflow-y-auto overscroll-contain">
+          <div className="max-w-6xl mx-auto px-4 sm:px-5 py-3 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[14px]">
             {nav.map(n=>(
               <NavLink key={n.to} to={n.to} onClick={()=>setOpen(false)}
-                className={({isActive})=>`py-2 transition-colors ${isActive ? "text-[var(--ink)] font-medium" : "text-[var(--muted)]"}`}>
+                className={({isActive})=>`flex items-center min-h-[44px] px-1 rounded-[6px] transition-colors ${isActive ? "text-[var(--ink)] font-medium" : "text-[var(--muted)]"}`}>
                 {n.label[lang]}
               </NavLink>
             ))}
-            <Link to="/cv" onClick={()=>setOpen(false)} className="col-span-2 mt-2 h-10 rounded-[6px] bg-[var(--ink)] text-[var(--bg)] text-[13px] font-medium flex items-center justify-center gap-2">
+            <Link to="/cv" onClick={()=>setOpen(false)} className="col-span-2 mt-2 h-11 rounded-[6px] bg-[var(--ink)] text-[var(--bg)] text-[13.5px] font-medium flex items-center justify-center gap-2">
               <Download size={14}/> CV
             </Link>
           </div>
@@ -234,8 +237,8 @@ export function Footer({ lang }:{lang:Lang}){
   const year = new Date().getFullYear()
 
   return (
-    <footer className="relative z-10 mt-24 border-t border-[var(--line)] bg-[var(--bg)]">
-      <div className="max-w-6xl mx-auto px-5 md:px-8 py-12">
+    <footer className="relative z-10 mt-20 sm:mt-24 border-t border-[var(--line)] bg-[var(--bg)] pb-[env(safe-area-inset-bottom)]">
+      <div className="max-w-6xl mx-auto px-4 sm:px-5 md:px-8 py-10 sm:py-12">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-10 border-b border-[var(--line)]">
           <div>
             <div className="kicker mb-3">{t("LET'S WORK TOGETHER","চলুন একসাথে কাজ করি",lang)}</div>
@@ -301,12 +304,12 @@ export function Footer({ lang }:{lang:Lang}){
             <div className="space-y-2.5 text-[13px]">
               {profile.email && (
                 <a href={`mailto:${profile.email}`} className="flex items-center gap-2 text-[var(--muted)] hover:text-[var(--ink)] transition-colors">
-                  <Mail size={13}/> <span className="truncate">{profile.email}</span>
+                  <Mail size={13} className="shrink-0"/> <span className="truncate min-w-0">{profile.email}</span>
                 </a>
               )}
               {profile.phone && profile.phone.trim() && (
                 <a href={`tel:${profile.phone}`} className="flex items-center gap-2 text-[var(--muted)] hover:text-[var(--ink)] transition-colors">
-                  <Phone size={13}/> <span className="truncate">{profile.phone}</span>
+                  <Phone size={13} className="shrink-0"/> <span className="truncate min-w-0">{profile.phone}</span>
                 </a>
               )}
               <div className="flex items-start gap-2 text-[var(--muted)]">
@@ -347,10 +350,10 @@ export function MagicCard({children, className=""}:{children:ReactNode, classNam
 
 export function SectionHeading({kicker, title, right}:{kicker?:string, title:string, right?:ReactNode}){
   return (
-    <div className="flex items-end justify-between gap-6 mb-6 pb-4 border-b border-[var(--line)]">
-      <div>
+    <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 mb-6 pb-4 border-b border-[var(--line)]">
+      <div className="min-w-0">
         {kicker && <div className="kicker mb-2">{kicker}</div>}
-        <h2 className="h-display text-[22px] md:text-[28px] text-[var(--ink)]">{title}</h2>
+        <h2 className="h-display text-[20px] sm:text-[22px] md:text-[28px] text-[var(--ink)]">{title}</h2>
       </div>
       {right}
     </div>

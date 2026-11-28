@@ -573,15 +573,15 @@ function EmailContacts({ lang }: { lang: Lang }) {
 
       {/* Add Contact Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#0f0f18] border border-white/10 rounded-[20px] max-w-lg w-full overflow-hidden shadow-2xl animate-scaleUp">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#0f0f18] border border-white/10 rounded-[20px] max-w-lg w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl animate-scaleUp">
             <div className="px-5 py-4 border-b border-white/7.000000000000001 flex justify-between items-center bg-white/1">
               <h3 className="font-bold text-[16px] text-white">{t("Add New Contact", "নতুন কন্ট্যাক্ট যোগ করুন", lang)}</h3>
               <button onClick={() => setShowAddModal(false)} title={t("Close Modal", "বন্ধ করুন", lang)} className="text-[#8a8f9c] hover:text-white transition">
                 <X size={18} />
               </button>
             </div>
-            <form onSubmit={handleAddSubmit} className="p-5 space-y-4">
+            <form onSubmit={handleAddSubmit} className="p-4 sm:p-5 space-y-4 overflow-y-auto overscroll-contain">
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="add-contact-name" className="text-[11.5px] text-mute font-semibold">{t("Full Name", "সম্পূর্ণ নাম", lang)} *</label>

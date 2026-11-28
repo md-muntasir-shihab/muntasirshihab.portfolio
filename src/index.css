@@ -47,6 +47,10 @@ html {
   scroll-behavior: smooth;
   background: var(--bg);
   color-scheme: light;
+  /* keep the fixed header from covering anchor targets */
+  scroll-padding-top: 84px;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 html.dark { color-scheme: dark; }
 
@@ -55,7 +59,16 @@ body {
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  /* `clip` keeps horizontal overflow from stretching the page without turning
+     <body> into a scroll container (which would break position: sticky).
+     The `hidden` above it is the fallback for older Safari. */
   overflow-x: hidden;
+  overflow-x: clip;
+  /* mobile browsers: use the real visible height, not the URL-bar height */
+  min-height: 100vh;
+  min-height: 100dvh;
+  /* long emails / URLs / slugs must never push the layout sideways */
+  overflow-wrap: break-word;
 }
 
 /* Tailwind v4 defaults border-color to currentColor, which would turn every
@@ -164,4 +177,76 @@ body {
 .force-dark .glass-strong {
   background: #111113;
   border-color: #27272a;
+}
+
+/* ============================================================
+   Device friendliness
+   Rules that keep the site usable on phones, tablets, touch
+   laptops and in print. Everything here is a safety net: the
+   components use responsive utilities, these catch the cases
+   utilities cannot (iOS quirks, media, very narrow screens).
+   ============================================================ */
+
+/* Media never overflows its container */
+img, video, canvas { max-width: 100%; height: auto; }
+svg { max-width: 100%; }
+
+/* No 300ms tap delay and no blue flash on touch devices */
+a, button, [role="button"], input[type="submit"], label {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Tables, code blocks and any intentionally wide block scroll inside
+   themselves instead of stretching the whole page. */
+.scroll-x {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+/* Panels/overlays: contain the scroll chain so the page behind stays put */
+.overlay-scroll {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Break extremely long unbroken strings (URLs, emails, hashes, tokens) */
+.break-anywhere { overflow-wrap: anywhere; word-break: break-word; }
+
+/* iPhone notch / Android gesture areas */
+.safe-top { padding-top: env(safe-area-inset-top); }
+.safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+
+/* iOS Safari zooms the whole page when a text field smaller than 16px gets
+   focus. Phones get 16px fields so tapping never zooms. */
+@media (max-width: 640px) {
+  input, select, textarea { font-size: 16px !important; }
+  /* ...but keep the compact look by trimming the visual height instead */
+  input:not([type="checkbox"]):not([type="radio"]), select { min-height: 44px; }
+  textarea { min-height: 96px; }
+}
+
+/* Phones: comfortable tap targets for icon-only controls */
+@media (max-width: 1023px) {
+  button, a { -webkit-tap-highlight-color: transparent; }
+}
+
+/* Very narrow phones (iPhone SE / Galaxy Fold cover) */
+@media (max-width: 380px) {
+  .h-display { letter-spacing: -0.02em; }
+  .kicker { font-size: 10px; letter-spacing: 0.14em; }
+}
+
+/* Landscape phones: keep modals reachable */
+@media (max-height: 480px) and (orientation: landscape) {
+  .overlay-scroll { max-height: calc(100dvh - 1rem); }
+}
+
+/* Printing: white page, no chrome, no clipped content */
+@media print {
+  body { background: #fff !important; color: #000 !important; }
+  header, footer, .no-print { display: none !important; }
+  main { padding-top: 0 !important; }
+  a { color: #000 !important; text-decoration: none !important; }
 }
