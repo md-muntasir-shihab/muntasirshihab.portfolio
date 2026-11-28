@@ -6,7 +6,7 @@ import { type Lang, ADMIN_SLUG } from "./lib/data"
 import { livePosts, sortPosts, isLive, formatPostDate, monthKey, monthLabel } from "./lib/blog"
 import { StoreProvider, useStore, sanitize, ADMIN_2FA_PASSPHRASE } from "./lib/store"
 import { supabase } from "./lib/supabase"
-import { useAuth, AuthProvider } from "./hooks/useAuth"
+import { useAuth, AuthProvider, ADMIN_RECOVERY_DONE_KEY } from "./hooks/useAuth"
 import { verifyTOTP, generateSecret, getOTPAuthURI, encryptSecret, decryptSecret } from "./lib/totp"
 
 import { sendContactNotification, sendVisitorConfirmation, sendCvDownloadNotification } from "./lib/email"
@@ -1751,7 +1751,7 @@ const ADMIN_MENU: { key: string; to: string; label: string; children?: { key: st
 
 function AdminApp({ lang, setLang }:{lang:Lang, setLang:(l:Lang)=>void}){
   const location = useLocation()
-  const { user, loading, logout: authLogout } = useAuth()
+  const { user, loading, logout: authLogout, recovery, cancelRecovery } = useAuth()
   const [tfa, setTfa] = useState<boolean>(()=> sessionStorage.getItem("rm_admin_2fa")==="1")
   const [menuOpen, setMenuOpen] = useState(false)
   const [expanded, setExpanded] = useState<Set<string>>(() => {
@@ -1822,7 +1822,10 @@ function AdminApp({ lang, setLang }:{lang:Lang, setLang:(l:Lang)=>void}){
   // Auth first: the login form must appear immediately, even when Supabase is
   // slow (the store only matters once somebody is signed in).
   if (loading) return Spinner
-  if (!user) return <AdminLogin lang={lang} />
+  // Someone arrived from a password-recovery mail: ask for a new password
+  // before anything else (they hold a valid session at this point).
+  if (recovery.active) return <AdminPasswordReset lang={lang} onCancel={cancelRecovery} />
+  if (!user) return <AdminLogin lang={lang} linkError={recovery.error} />
   if (storeLoading) return Spinner
   if(tfaEnabled && !tfa) return <Admin2FA onVerify={()=>{ setTfa(true); sessionStorage.setItem("rm_admin_2fa","1") }} />
 
@@ -2479,14 +2482,26 @@ function AdminCache({lang}:{lang:Lang}){
   )
 }
 
-function AdminLogin({lang}:{lang:Lang}){
+function AdminLogin({lang, linkError}:{lang:Lang; linkError?: string}){
   const [email,setEmail]=useState("")
   const [pass,setPass]=useState("")
-  const [err,setErr]=useState("")
-  const [info,setInfo]=useState("")
+  const [err,setErr]=useState(linkError || "")
+  const [info,setInfo]=useState(()=>{
+    // Set right after a successful password recovery, so the admin gets a
+    // "password changed" confirmation instead of a silent login form.
+    try {
+      if (sessionStorage.getItem(ADMIN_RECOVERY_DONE_KEY) === "1") {
+        sessionStorage.removeItem(ADMIN_RECOVERY_DONE_KEY)
+        return "পাসওয়ার্ড পরিবর্তন হয়েছে — নতুন পাসওয়ার্ড দিয়ে লগইন করুন। / Password updated — sign in with your new password."
+      }
+    } catch { /* ignore */ }
+    return ""
+  })
   const [busy,setBusy]=useState(false)
   const [showReset,setShowReset]=useState(false)
   const { login, sendPasswordReset } = useAuth()
+
+  useEffect(()=>{ if(linkError) setErr(linkError) },[linkError])
 
   const submit=async()=>{
     setErr(""); setInfo(""); setBusy(true)
@@ -2545,6 +2560,62 @@ function AdminLogin({lang}:{lang:Lang}){
               </button>
             </div>
           )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function AdminPasswordReset({lang, onCancel}:{lang:Lang; onCancel:()=>Promise<void>}){
+  const [pw,setPw]=useState("")
+  const [confirm,setConfirm]=useState("")
+  const [err,setErr]=useState("")
+  const [busy,setBusy]=useState(false)
+  const { completeRecovery } = useAuth()
+
+  const submit=async()=>{
+    setErr("")
+    if(pw.length<8){ setErr(t("Password must be at least 8 characters.","পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।",lang)); return }
+    if(pw!==confirm){ setErr(t("The two passwords do not match.","দুইবার লেখা পাসওয়ার্ড মিলছে না।",lang)); return }
+    setBusy(true)
+    const result = await completeRecovery(pw)
+    setBusy(false)
+    if(!result.success) setErr(result.error || "Could not update the password")
+  }
+
+  const field = "w-full px-4 h-[46px] rounded-[10px] bg-black/25 border border-white/[0.12] outline-none focus:border-[#e7b84b]/60 disabled:opacity-50 text-[#e8e9ef] caret-[#e7b84b] cursor-text"
+
+  return (
+    <div className="force-dark min-h-[100dvh] bg-[#07070b] flex items-center justify-center px-4 sm:px-5 py-10 relative overflow-hidden cursor-default">
+      <div className="absolute inset-0 opacity-40" style={{background:"radial-gradient(900px 520px at 50% -10%, rgba(231,184,75,0.10), transparent)"}}/>
+      <div className="relative w-full max-w-[420px] glass-strong rounded-[16px] p-[26px]">
+        <div className="flex items-center justify-between">
+          <div className="text-[12px] font-mono text-[#e5c371]">ADMIN PORTAL</div>
+          <div className="text-[10.5px] px-2 py-[3px] rounded-full bg-[#3a5a2a]/40 text-[#8fcf6a] border border-[#5a8a3a]/30">{t("Reset link verified","লিংক যাচাই হয়েছে",lang)}</div>
+        </div>
+        <div className="text-[24px] font-[720] mt-2">{t("Set a new password","নতুন পাসওয়ার্ড দিন",lang)}</div>
+        <div className="text-[11.5px] text-[#7e8391] mt-1">
+          {t("Choose a new password for your admin account, then sign in again.","অ্যাডমিন অ্যাকাউন্টের জন্য নতুন পাসওয়ার্ড দিন, তারপর আবার লগইন করুন।",lang)}
+        </div>
+
+        <form onSubmit={e=>{e.preventDefault(); submit()}} className="mt-6 space-y-4">
+          <input required type="password" autoComplete="new-password"
+            value={pw} onChange={e=>{setPw(e.target.value);setErr("")}}
+            placeholder={t("New password","নতুন পাসওয়ার্ড",lang)} disabled={busy} className={field}/>
+          <input required type="password" autoComplete="new-password"
+            value={confirm} onChange={e=>{setConfirm(e.target.value);setErr("")}}
+            placeholder={t("Repeat new password","আবার নতুন পাসওয়ার্ড",lang)} disabled={busy} className={field}/>
+          {err && <div className="text-[12.5px] text-[#f29696] bg-[#2a1414] border border-[#f29696]/20 rounded-[10px] px-3 py-2">{err}</div>}
+          <button type="submit" disabled={busy} className="w-full h-[46px] rounded-[10px] bg-[#e7b84b] text-[#1a1410] font-[650] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer hover:brightness-110 transition">
+            {busy ? <span className="w-4 h-4 border-2 border-[#1a1410]/40 border-t-[#1a1410] rounded-full animate-spin"/> : null}
+            {t("Save new password","নতুন পাসওয়ার্ড সংরক্ষণ করুন",lang)}
+          </button>
+        </form>
+
+        <div className="mt-4 text-center">
+          <button type="button" onClick={()=>{ void onCancel() }} disabled={busy} className="text-[11.5px] text-[#8f94a2] hover:text-[#e5c371] transition-colors disabled:opacity-50">
+            {t("Cancel and go back to login","বাতিল করে লগইনে ফিরুন",lang)}
+          </button>
         </div>
       </div>
     </div>
