@@ -2499,6 +2499,7 @@ function AdminLogin({lang, linkError}:{lang:Lang; linkError?: string}){
   })
   const [busy,setBusy]=useState(false)
   const [showReset,setShowReset]=useState(false)
+  const [showPw,setShowPw]=useState(false)
   const { login, sendPasswordReset } = useAuth()
 
   useEffect(()=>{ if(linkError) setErr(linkError) },[linkError])
@@ -2537,9 +2538,16 @@ function AdminLogin({lang, linkError}:{lang:Lang; linkError?: string}){
           <input required type="email" id="admin_email" name="admin_email" autoComplete="username"
             value={email} onChange={e=>{setEmail(e.target.value);setErr("")}}
             placeholder={t("Email","ইমেইল",lang)} disabled={busy} className={field}/>
-          <input required type="password" id="admin_password" name="admin_password" autoComplete="current-password"
-            value={pass} onChange={e=>{setPass(e.target.value);setErr("")}}
-            placeholder={t("Password","পাসওয়ার্ড",lang)} disabled={busy} className={field}/>
+          <div className="relative">
+            <input required type={showPw?"text":"password"} id="admin_password" name="admin_password" autoComplete="current-password"
+              value={pass} onChange={e=>{setPass(e.target.value);setErr("")}}
+              placeholder={t("Password","পাসওয়ার্ড",lang)} disabled={busy} className={field + " pr-12"} />
+            <button type="button" tabIndex={-1} onClick={()=>setShowPw(v=>!v)}
+              aria-label={showPw?"Hide password":"Show password"}
+              className="absolute right-2 top-1/2 -translate-y-1/2 h-8 px-2 rounded-[8px] text-[11px] text-[#9aa0af] hover:text-[#e5c371] cursor-pointer transition-colors">
+              {showPw ? t("Hide","লুকান",lang) : t("Show","দেখান",lang)}
+            </button>
+          </div>
           {err && <div className="text-[12.5px] text-[#f29696] bg-[#2a1414] border border-[#f29696]/20 rounded-[10px] px-3 py-2">{err}</div>}
           {info && <div className="text-[12.5px] text-[#8fcf6a] bg-[#16240f] border border-[#8fcf6a]/25 rounded-[10px] px-3 py-2">{info}</div>}
           <button type="submit" disabled={busy} className="w-full h-[46px] rounded-[10px] bg-[#e7b84b] text-[#1a1410] font-[650] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer hover:brightness-110 transition">
@@ -2571,6 +2579,7 @@ function AdminPasswordReset({lang, onCancel}:{lang:Lang; onCancel:()=>Promise<vo
   const [confirm,setConfirm]=useState("")
   const [err,setErr]=useState("")
   const [busy,setBusy]=useState(false)
+  const [showPw,setShowPw]=useState(false)
   const { completeRecovery } = useAuth()
 
   const submit=async()=>{
@@ -2599,10 +2608,17 @@ function AdminPasswordReset({lang, onCancel}:{lang:Lang; onCancel:()=>Promise<vo
         </div>
 
         <form onSubmit={e=>{e.preventDefault(); submit()}} className="mt-6 space-y-4">
-          <input required type="password" autoComplete="new-password"
-            value={pw} onChange={e=>{setPw(e.target.value);setErr("")}}
-            placeholder={t("New password","নতুন পাসওয়ার্ড",lang)} disabled={busy} className={field}/>
-          <input required type="password" autoComplete="new-password"
+          <div className="relative">
+            <input required type={showPw?"text":"password"} autoComplete="new-password"
+              value={pw} onChange={e=>{setPw(e.target.value);setErr("")}}
+              placeholder={t("New password","নতুন পাসওয়ার্ড",lang)} disabled={busy} className={field + " pr-12"} />
+            <button type="button" tabIndex={-1} onClick={()=>setShowPw(v=>!v)}
+              aria-label={showPw?"Hide password":"Show password"}
+              className="absolute right-2 top-1/2 -translate-y-1/2 h-8 px-2 rounded-[8px] text-[11px] text-[#9aa0af] hover:text-[#e5c371] cursor-pointer transition-colors">
+              {showPw ? t("Hide","লুকান",lang) : t("Show","দেখান",lang)}
+            </button>
+          </div>
+          <input required type={showPw?"text":"password"} autoComplete="new-password"
             value={confirm} onChange={e=>{setConfirm(e.target.value);setErr("")}}
             placeholder={t("Repeat new password","আবার নতুন পাসওয়ার্ড",lang)} disabled={busy} className={field}/>
           {err && <div className="text-[12.5px] text-[#f29696] bg-[#2a1414] border border-[#f29696]/20 rounded-[10px] px-3 py-2">{err}</div>}
