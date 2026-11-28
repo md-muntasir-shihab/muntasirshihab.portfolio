@@ -145,6 +145,13 @@ export function Navbar({ lang, setLang }: { lang: Lang, setLang: (l:Lang)=>void 
   const [open, setOpen] = useState(false)
   const {theme, toggle} = useContext(ThemeCtx)
   const { visibility, profile } = useStore()
+  // lock the page behind the mobile menu so the background cannot scroll
+  useEffect(()=>{
+    if(!open) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+    return ()=>{ document.body.style.overflow = prev }
+  },[open])
   // Nav links auto-hide when the matching section is disabled from the Admin panel
   const nav = [
     { to:"/", label: {en:"Home", bn:"হোম"}, key:null },

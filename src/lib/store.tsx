@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, ReactNode, useCallback } from "react"
+import { createContext, useContext, useState, useEffect, useMemo, ReactNode, useCallback } from "react"
 import {
   profile as defProfile, experience as defExp, skills as defSkills,
   projects as defProjects, testimonials as defTesti, recommendations as defRecs,
@@ -426,8 +426,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  return (
-    <StoreCtx.Provider value={{
+  // PERF: keep the context value stable so the ~1,700-line tree below does not
+  // re-render on every parent render — only when the data or a callback changes.
+  const updateAdmin2FA = useCallback(async (val: { enabled: boolean; encryptedSecret: string }) => {
+    await saveToDb("admin_2fa", val);
+    setState(s => ({ ...s, admin_2fa: val }));
+  }, [])
+
+  const ctxValue = useMemo(() => ({
       ...state,
       loading,
       setVisibility,
@@ -454,12 +460,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       updateEmailLogs,
       updateFollowUps,
       updateEmailSettings,
-      updateAdmin2FA: useCallback(async (val: { enabled: boolean; encryptedSecret: string }) => {
-        await saveToDb("admin_2fa", val);
-        setState(s => ({ ...s, admin_2fa: val }));
-      }, []),
+      updateAdmin2FA,
       resetAll
-    }}>
+  }), [state, loading, setVisibility, addMessage, markRead, deleteMessage, incCv, updateProfile, updateExperience, updateEducation, updateSkills, updateProjects, updateTestimonials, updateRecommendations, updateBlogPosts, updateServices, updateTools, updateHireMe, updateAchievements, updatePageBackgroundMap, updateMessages, updateContacts, updateEmailTemplates, updateEmailLogs, updateFollowUps, updateEmailSettings, updateAdmin2FA, resetAll ])
+
+  return (
+    <StoreCtx.Provider value={ctxValue}>
       {children}
     </StoreCtx.Provider>
   )
