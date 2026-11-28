@@ -12,7 +12,8 @@ Personal portfolio website built with **Vite + React + TypeScript + Tailwind CSS
 - 💬 Contact form → Supabase + Resend email
 - 📄 CV / Resume download
 - 📱 PWA-ready (manifest + icons)
-- 🔐 Admin panel (secret slug) with Firebase auth
+- 🔐 Admin panel at a secret, unguessable slug — `https://muntasirshihab.com/izuYwWmTZPS66Zydtxi8`
+  (change it in `src/lib/data.ts` → `ADMIN_SLUG`, and update `public/robots.txt`)
 - 🚀 Animated page transitions (Framer Motion)
 
 ## 🛠️ Tech Stack
@@ -72,14 +73,36 @@ marquee is the only remaining animation on the home page.
 | Tables | `messages`, `cv_downloads`, `visitors`, `portfolio_content`, `analytics_events` |
 | RPC | `get_full_analytics`, `track_visitor`, `update_visitor_duration`, `get_recent_activity`, `upsert_portfolio_content`, `reset_portfolio_content` |
 | Storage buckets | `images`, `pdfs`, `media` (public read) |
-| Realtime | `visitors`, `cv_downloads`, `messages` |
+| Realtime | `visitors`, `cv_downloads`, `messages`, `portfolio_content` |
+| Edge Function | `admin-upload` (validated media writes with the service-role key) |
 
 All tables have RLS enabled. The reference SQL lives in [`supabase/`](./supabase).
 
-> ⚠️ **One manual step:** `storage.objects` is owned by Supabase's storage
-> superuser, so migrations cannot add its policies. Run
-> [`supabase/storage_policies.sql`](./supabase/storage_policies.sql) once in the
-> dashboard SQL editor, otherwise admin uploads fail with a permission error.
+Uploads go through the **`admin-upload` Edge Function** (bucket allowlist, mime
+allowlist, 5 MB cap) because `storage.objects` is owned by Supabase's storage
+superuser and no INSERT policy can be created from a migration. If the function
+is ever removed, run [`supabase/storage_policies.sql`](./supabase/storage_policies.sql)
+in the dashboard SQL editor so direct uploads keep working.
+
+### Why admin edits used to disappear
+
+Three separate bugs:
+
+1. **Missing build-time credentials.** The static bundle was built without a
+   `.env`, so `import.meta.env.VITE_SUPABASE_URL` was empty and the client fell
+   back to `https://placeholder.supabase.co`. Every write failed silently.
+   `src/lib/supabase.ts` now ships the public URL/anon key as a fallback, so
+   persistence works on any build machine and on any host.
+2. **Fire-and-forget writes.** `saveToDb()` swallowed every error into
+   `console.error`, and `addMessage` / `updateMessages` never called it at all,
+   so contact-form messages and message-list edits only lived in React state.
+3. **No offline safety net.** Data is now mirrored to `localStorage`
+   (`rm_content_v1`) on every change, and on load the newest copy per key wins
+   between localStorage and Postgres. Anything that failed to reach Supabase is
+   re-pushed automatically on the next load.
+
+The admin header shows the current state: **Saved to database**, **Saved on this
+device** (Supabase unreachable — retried later), or **Saving…**.
 
 ## 🔑 Environment Variables
 

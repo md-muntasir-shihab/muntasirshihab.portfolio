@@ -334,4 +334,4 @@ export const sectionVisibility = {
   services: true,
 }
 
-export const ADMIN_SLUG = "xk9-admin-portal-2025"
+export const ADMIN_SLUG = "izuYwWmTZPS66Zydtxi8"

@@ -88,7 +88,7 @@ test.describe('Mobile Responsiveness — Touch Target Sizes', () => {
 
 test.describe('Mobile Responsiveness — Admin Panel Mobile', () => {
   test('admin panel should show hamburger menu on mobile', async ({ page }) => {
-    const adminSlug = process.env.ADMIN_SLUG || 'xk9-admin-portal-2025';
+    const adminSlug = process.env.ADMIN_SLUG || 'izuYwWmTZPS66Zydtxi8';
     await page.setViewportSize({ width: 375, height: 667 });
 
     // Set auth and 2FA bypass in sessionStorage

@@ -1,37 +1,58 @@
 // src/lib/supabase.ts
-// Supabase Client — দুটি version: anon (client) এবং admin (service role)
-// Client-side এ anon key, admin operations এ service role key ব্যবহৃত
+// Supabase client for the portfolio project.
+//
+// IMPORTANT — why the credentials are also hard-coded here:
+// The site is deployed as a static bundle (Firebase Hosting / Vercel). If the
+// machine that runs `npm run build` has no `.env`, `import.meta.env` is empty
+// and the old code silently fell back to `https://placeholder.supabase.co`.
+// Every admin edit was then written into thin air (and only logged to the
+// browser console), which is exactly the "my changes disappear" bug.
+// The URL and the anon key are public by design (they ship inside the JS
+// bundle anyway) and RLS decides what an anon visitor may do, so baking them in
+// as a fallback is safe and makes persistence work on every build/host.
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
+const FALLBACK_SUPABASE_URL = "https://stlgoihugnrqofmnkkql.supabase.co"
+const FALLBACK_SUPABASE_ANON_KEY =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InN0bGdvaWh1Z25ycW9mbW5ra3FsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NzQ2NDUsImV4cCI6MjExMTQ1MDY0NX0.lDJmxdlXOqN6JNrIa2llsh-RFvyKlPfM8_9AyEpWDpQ"
 
-if (!supabaseUrl || !supabaseAnonKey) {
-  console.warn("[Supabase] Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY")
-}
+export const SUPABASE_URL: string =
+  (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() || FALLBACK_SUPABASE_URL
+
+export const SUPABASE_ANON_KEY: string =
+  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() || FALLBACK_SUPABASE_ANON_KEY
+
+/** True when the build carried real env vars (otherwise the baked-in defaults are used). */
+export const usingEnvCredentials = Boolean((import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim())
 
 // ========================
 // Client-side Supabase (anon key — RLS protected)
 // ========================
-export const supabase: SupabaseClient = createClient(
-  supabaseUrl || "https://placeholder.supabase.co",
-  supabaseAnonKey || "placeholder"
-)
+export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: { persistSession: false },
+})
 
 // ========================
-// Admin Supabase (service role)
-// ⚠️ SECURITY: a service-role key bypasses RLS, so it must NEVER be shipped to
-// the browser. The old client-side `supabaseAdmin` client was removed (it was
-// unused) and the key is no longer inlined by vite.config.ts. Use a Supabase
-// Edge Function / server route if you need admin-privileged queries.
+// Storage
 // ========================
+// Direct `storage.from(...).upload()` calls need an INSERT policy on
+// `storage.objects`, which cannot be created from a migration (that table is
+// owned by Supabase's storage superuser). Uploads therefore go through the
+// `admin-upload` Edge Function, which validates type/size and writes with the
+// service-role key. If the function is unreachable we fall back to the direct
+// upload (which works once `supabase/storage_policies.sql` has been applied).
 
 // ========================
 // Storage Utility Functions
 // ========================
 const BUCKET_IMAGES = "images"
 const BUCKET_PDFS = "pdfs"
+
+/** Hard limits enforced on the client *and* in the Edge Function. */
+export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+const ALLOWED_IMAGE = /^image\/(png|jpe?g|webp|gif|svg\+xml|avif)$/i
+const ALLOWED_PDF = /^application\/pdf$/i
 
 export interface StorageFile {
   id: string
@@ -42,33 +63,93 @@ export interface StorageFile {
   createdAt: string
 }
 
+function validate(file: File, kind: "image" | "pdf") {
+  if (file.size === 0) throw new Error("ফাইলটি খালি (empty file)।")
+  if (file.size > MAX_UPLOAD_BYTES) {
+    throw new Error(`ফাইল অনেক বড় (${(file.size / 1024 / 1024).toFixed(1)} MB)। সর্বোচ্চ ৫ MB।`)
+  }
+  const ok = kind === "image" ? ALLOWED_IMAGE.test(file.type) : ALLOWED_PDF.test(file.type)
+  if (!ok) {
+    throw new Error(kind === "image"
+      ? "শুধু PNG, JPG, WEBP, GIF, SVG বা AVIF ছবি আপলোড করা যাবে।"
+      : "শুধু PDF ফাইল আপলোড করা যাবে।")
+  }
+}
+
+/**
+ * Calls the `admin-upload` Edge Function (service role → bypasses the missing
+ * storage.objects policy). Returns null when the function is not deployed or
+ * unreachable, so callers can fall back to the direct storage API.
+ */
+async function callAdminUpload(fields: Record<string, string | Blob>): Promise<any | null> {
+  const form = new FormData()
+  Object.entries(fields).forEach(([k, v]) => form.append(k, v as any))
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 25000)
+  try {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-upload`, {
+      method: "POST",
+      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+      body: form,
+      signal: controller.signal,
+    })
+    if (!res.ok) {
+      console.warn("[Storage] admin-upload returned", res.status, await res.text().catch(() => ""))
+      return null
+    }
+    return await res.json().catch(() => null)
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function uploadViaEdgeFunction(file: File, bucket: string, path: string) {
+  const json = await callAdminUpload({ mode: "upload", file, bucket, path })
+  if (!json?.url) return null
+  return { url: json.url as string, path: (json.path as string) || path }
+}
+
+async function uploadFile(file: File, bucket: string, path: string, upsert = false): Promise<{ url: string; path: string }> {
+  const viaFn = await uploadViaEdgeFunction(file, bucket, path)
+  if (viaFn) return viaFn
+
+  const { data, error } = await supabase.storage.from(bucket).upload(path, file, {
+    cacheControl: "3600",
+    upsert,
+    contentType: file.type || undefined,
+  })
+  if (error) {
+    throw new Error(
+      `আপলোড ব্যর্থ: ${error.message}. ` +
+      `(স্টোরেজ পলিসি চালু না থাকলে supabase/storage_policies.sql একবার চালান।)`
+    )
+  }
+  const { data: urlData } = supabase.storage.from(bucket).getPublicUrl(data.path)
+  return { url: urlData.publicUrl, path: data.path }
+}
+
+function safeExt(name: string) {
+  const ext = (name.split(".").pop() || "").toLowerCase()
+  return /^[a-z0-9]{1,5}$/.test(ext) ? ext : "bin"
+}
+
 /**
  * ছবি Supabase Storage এ upload করো
  * @param file - File object
  * @param folder - ফোল্ডার নাম (যেমন "projects", "testimonials")
- * @returns uploaded file URL
  */
 export async function uploadImage(file: File, folder: string = "general"): Promise<StorageFile> {
-  if (!supabase) throw new Error("Supabase client not initialized")
-
-  const ext = file.name.split(".").pop()
-  const fileName = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`
-
-  const { data, error } = await supabase.storage
-    .from(BUCKET_IMAGES)
-    .upload(fileName, file, {
-      cacheControl: "3600",
-      upsert: false,
-    })
-
-  if (error) throw new Error(`Image upload failed: ${error.message}`)
-
-  const { data: urlData } = supabase.storage.from(BUCKET_IMAGES).getPublicUrl(data.path)
+  validate(file, "image")
+  const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt(file.name)}`
+  const { url } = await uploadFile(file, BUCKET_IMAGES, path)
 
   return {
-    id: data.id,
+    id: path,
     name: file.name,
-    url: urlData.publicUrl,
+    url,
     size: file.size,
     bucket: BUCKET_IMAGES,
     createdAt: new Date().toISOString(),
@@ -76,28 +157,17 @@ export async function uploadImage(file: File, folder: string = "general"): Promi
 }
 
 /**
- * PDF Supabase Storage এ upload করো
+ * PDF Supabase Storage এ upload করো (CV)
  */
 export async function uploadPdf(file: File): Promise<StorageFile> {
-  if (!supabase) throw new Error("Supabase client not initialized")
-
-  const fileName = `cv/${Date.now()}-${file.name}`
-
-  const { data, error } = await supabase.storage
-    .from(BUCKET_PDFS)
-    .upload(fileName, file, {
-      cacheControl: "3600",
-      upsert: true, // CV replace করতে allow
-    })
-
-  if (error) throw new Error(`PDF upload failed: ${error.message}`)
-
-  const { data: urlData } = supabase.storage.from(BUCKET_PDFS).getPublicUrl(data.path)
+  validate(file, "pdf")
+  const path = `cv/${Date.now()}-${safeExt(file.name) === "pdf" ? "cv" : safeExt(file.name)}.pdf`
+  const { url } = await uploadFile(file, BUCKET_PDFS, path, true)
 
   return {
-    id: data.id,
+    id: path,
     name: file.name,
-    url: urlData.publicUrl,
+    url,
     size: file.size,
     bucket: BUCKET_PDFS,
     createdAt: new Date().toISOString(),
@@ -108,17 +178,28 @@ export async function uploadPdf(file: File): Promise<StorageFile> {
  * Storage থেকে file মুছে ফেলো
  */
 export async function deleteFile(bucket: string, path: string): Promise<void> {
-  if (!supabase) throw new Error("Supabase client not initialized")
-
+  const viaFn = await callAdminUpload({ mode: "delete", bucket, path })
+  if (viaFn?.ok) return
   const { error } = await supabase.storage.from(bucket).remove([path])
-  if (error) throw new Error(`File delete failed: ${error.message}`)
+  if (error) throw new Error(`ফাইল ডিলিট ব্যর্থ: ${error.message}`)
 }
 
 /**
  * Bucket এর সব ফাইলের লিস্ট পাও
  */
 export async function listFiles(bucket: string, folder: string = ""): Promise<StorageFile[]> {
-  if (!supabase) return []
+  // The Edge Function can list even when storage.objects has no SELECT policy.
+  const viaFn = await callAdminUpload({ mode: "list", bucket, path: folder })
+  if (Array.isArray(viaFn?.files)) {
+    return (viaFn.files as any[]).map((f) => ({
+      id: f.id || f.path,
+      name: f.name,
+      url: f.url,
+      size: f.size || 0,
+      bucket,
+      createdAt: f.createdAt || new Date().toISOString(),
+    }))
+  }
 
   const { data, error } = await supabase.storage.from(bucket).list(folder, {
     limit: 100,
@@ -127,15 +208,19 @@ export async function listFiles(bucket: string, folder: string = ""): Promise<St
 
   if (error || !data) return []
 
-  return data.map((item) => {
-    const { data: urlData } = supabase.storage.from(bucket).getPublicUrl(folder ? `${folder}/${item.name}` : item.name)
-    return {
-      id: item.id || Math.random().toString(36).slice(2),
-      name: item.name,
-      url: urlData.publicUrl,
-      size: item.metadata?.size || 0,
-      bucket,
-      createdAt: item.created_at || new Date().toISOString(),
-    }
-  })
+  return data
+    .filter((item) => item.id)
+    .map((item) => {
+      const { data: urlData } = supabase.storage
+        .from(bucket)
+        .getPublicUrl(folder ? `${folder}/${item.name}` : item.name)
+      return {
+        id: item.id || Math.random().toString(36).slice(2),
+        name: item.name,
+        url: urlData.publicUrl,
+        size: item.metadata?.size || 0,
+        bucket,
+        createdAt: item.created_at || new Date().toISOString(),
+      }
+    })
 }

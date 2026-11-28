@@ -1694,7 +1694,7 @@ function AdminApp({ lang, setLang }:{lang:Lang, setLang:(l:Lang)=>void}){
   }, [activeKey])
 
   if(loading) return (
-    <div className="min-h-screen bg-[#07070b] flex items-center justify-center cursor-default">
+    <div className="force-dark min-h-screen bg-[#07070b] flex items-center justify-center cursor-default">
       <div className="text-[#a3a7b4] text-[14px] animate-pulse">{t("Loading...","লোড হচ্ছে...",lang)}</div>
     </div>
   )
@@ -1782,6 +1782,7 @@ function AdminApp({ lang, setLang }:{lang:Lang, setLang:(l:Lang)=>void}){
               <div className="text-[14.5px]">{t("Portfolio Admin","পোর্টফোলিও অ্যাডমিন",lang)}</div>
             </div>
             <div className="flex items-center gap-4">
+              <SyncBadge lang={lang}/>
               <Link to={`/${ADMIN_SLUG}/messages`} className="relative flex items-center cursor-pointer group">
                 <Bell size={16} className="text-[#8f94a2] group-hover:text-[#e7b84b] transition"/>
                 {unreadCount > 0 && (
@@ -1800,6 +1801,37 @@ function AdminApp({ lang, setLang }:{lang:Lang, setLang:(l:Lang)=>void}){
         </main>
       </div>
     </div>
+  )
+}
+
+function SyncBadge({lang}:{lang:Lang}){
+  const { syncState, lastSavedAt } = useStore()
+  const label =
+    syncState === "saving" ? t("Saving…","সেভ হচ্ছে…",lang) :
+    syncState === "local"  ? t("Saved on this device","এই ডিভাইসে সেভ",lang) :
+    syncState === "saved"  ? t("Saved to database","ডাটাবেসে সেভ",lang) :
+                             t("Ready","প্রস্তুত",lang)
+  const tone =
+    syncState === "local" ? "text-[#e3b83f] border-[#e3b83f]/35 bg-[#e3b83f]/8" :
+    syncState === "saved" ? "text-[#79c98e] border-[#79c98e]/30 bg-[#79c98e]/8" :
+                            "text-[#8f94a2] border-white/[0.12]"
+  const dot =
+    syncState === "local" ? "bg-[#e3b83f]" :
+    syncState === "saved" ? "bg-[#79c98e]" : "bg-[#8f94a2] animate-pulse"
+
+  return (
+    <span
+      className={`hidden md:inline-flex items-center gap-1.5 h-6 px-2 rounded-full border text-[10.5px] font-mono ${tone}`}
+      title={
+        syncState === "local"
+          ? t("Supabase is unreachable — changes are stored in this browser and retried automatically.",
+              "Supabase-এ পৌঁছানো যাচ্ছে না — পরিবর্তন এই ব্রাউজারে রাখা আছে, পরে আবার পাঠানো হবে।", lang)
+          : lastSavedAt ? new Date(lastSavedAt).toLocaleTimeString() : ""
+      }
+    >
+      <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
+      {label}
+    </span>
   )
 }
 
@@ -2264,7 +2296,7 @@ function AdminLogin({lang}:{lang:Lang}){
   }
   const authBadge = fbReady ? t("Firebase Auth","ফায়ারবেস অথ", "en") : t("Demo Mode","ডেমো মোড", "en")
   return (
-    <div className="min-h-screen bg-[#07070b] flex items-center justify-center px-5 relative overflow-hidden cursor-default">
+    <div className="force-dark min-h-screen bg-[#07070b] flex items-center justify-center px-5 relative overflow-hidden cursor-default">
       <div className="absolute inset-0 opacity-40" style={{background:"radial-gradient(900px 520px at 50% -10%, rgba(231,184,75,0.10), transparent)"}}/>
       <div className="relative w-full max-w-[420px] glass-strong rounded-[22px] p-[26px]">
         <div className="flex items-center justify-between">
@@ -2309,7 +2341,7 @@ function Admin2FA({onVerify}:{onVerify:()=>void}){
     }
   }
   return (
-    <div className="min-h-screen bg-[#07070b] flex items-center justify-center px-5 cursor-default">
+    <div className="force-dark min-h-screen bg-[#07070b] flex items-center justify-center px-5 cursor-default">
       <div className="w-full max-w-[420px] glass-strong rounded-[22px] p-[26px] text-center">
         <div className="w-14 h-14 mx-auto rounded-[16px] bg-[#14141f] gold-ring flex items-center justify-center"><Lock size={22} className="text-[#f1cf7a]"/></div>
         <div className="text-[22px] font-[700] mt-4">Two-Factor Authentication</div>
@@ -2343,7 +2375,7 @@ function AdminDash({lang}:{lang:Lang}){
             </div>
           </div>
           <div className="flex gap-3">
-             <Link to="/admin/messages" className="shimmer-wrap px-4 py-2.5 rounded-full bg-[#e7b84b] text-[#15121a] font-[650] text-[12.5px] hover:brightness-[1.1] transition-all">{t("View Messages","মেসেজ দেখুন",lang)}</Link>
+             <Link to={`/${ADMIN_SLUG}/messages`} className="px-4 py-2.5 rounded-full bg-[#e7b84b] text-[#15121a] font-[650] text-[12.5px] hover:brightness-[1.1] transition-all">{t("View Messages","মেসেজ দেখুন",lang)}</Link>
              <Link to="/" target="_blank" className="px-4 py-2.5 rounded-full bg-white/[0.05] border border-white/[0.1] text-[#c5c9d5] hover:bg-white/[0.1] hover:text-white font-[600] text-[12.5px] transition-colors">{t("View Site","সাইট দেখুন",lang)}</Link>
           </div>
         </div>
