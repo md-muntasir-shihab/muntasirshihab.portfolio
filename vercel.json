@@ -3,10 +3,9 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "cleanUrls": true,
   "rewrites": [
     {
-      "source": "/((?!assets/|favicon\\.ico|robots\\.txt|sitemap\\.xml|manifest\\.json|_vercel/).*)",
+      "source": "/(.*)",
       "destination": "/index.html"
     }
   ],
