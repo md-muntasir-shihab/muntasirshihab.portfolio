@@ -13,11 +13,26 @@
 import { useState, useEffect, useCallback, createContext, useContext, ReactNode } from "react"
 import { supabase } from "../lib/supabase"
 import { adminSecurity } from "../lib/store"
+import { ADMIN_SLUG } from "../lib/data"
 
 export interface AuthUser {
   id: string
   email: string | null
 }
+
+/**
+ * State of an incoming password-recovery link. Supabase redirects back with the
+ * tokens in the URL fragment (`#access_token=…&type=recovery`); because the
+ * client runs with `detectSessionInUrl: false` we pick them up here, turn them
+ * into a real session and show the "set a new password" screen instead of
+ * dropping the visitor straight into the dashboard.
+ */
+export interface RecoveryState {
+  active: boolean
+  error: string
+}
+
+export const ADMIN_RECOVERY_DONE_KEY = "rm_pw_reset_done"
 
 interface AuthContextType {
   user: AuthUser | null
@@ -26,6 +41,9 @@ interface AuthContextType {
   logout: () => Promise<void>
   changeCredentials: (opts: { currentPassword: string; newEmail?: string; newPassword: string }) => Promise<{ success: boolean; error?: string }>
   sendPasswordReset: (email: string) => Promise<{ success: boolean; error?: string }>
+  recovery: RecoveryState
+  completeRecovery: (password: string) => Promise<{ success: boolean; error?: string }>
+  cancelRecovery: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextType | null>(null)
@@ -42,6 +60,57 @@ function friendlyError(message: string): string {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [loading, setLoading] = useState(true)
+  const [recovery, setRecovery] = useState<RecoveryState>({ active: false, error: "" })
+
+  // Pick up the tokens Supabase appends when the visitor opens a recovery mail
+  // (`#access_token=…&refresh_token=…&type=recovery`) and swap them for a real
+  // session, so the admin portal can ask for a new password.
+  useEffect(() => {
+    const rawHash = window.location.hash.startsWith("#") ? window.location.hash.slice(1) : ""
+    if (!rawHash || (!rawHash.includes("access_token") && !rawHash.includes("error"))) return
+
+    const params = new URLSearchParams(rawHash)
+    const cleanUrl = window.location.pathname + window.location.search
+
+    const linkError = params.get("error_description") || params.get("error")
+    if (linkError) {
+      setRecovery({ active: false, error: decodeURIComponent(linkError.replace(/\+/g, " ")) })
+      window.history.replaceState(null, "", cleanUrl)
+      return
+    }
+
+    const accessToken = params.get("access_token")
+    const refreshToken = params.get("refresh_token")
+    if (params.get("type") !== "recovery" || !accessToken || !refreshToken) return
+
+    // Never leave the tokens in the address bar / browser history.
+    window.history.replaceState(null, "", cleanUrl)
+
+    supabase.auth
+      .setSession({ access_token: accessToken, refresh_token: refreshToken })
+      .then(({ error }) => {
+        if (error) {
+          setRecovery({
+            active: false,
+            error: "রিসেট লিংকটা আর কাজ করছে না (মেয়াদ শেষ)। আবার লিংক পাঠান। / This reset link has expired — request a new one.",
+          })
+        } else {
+          setRecovery({ active: true, error: "" })
+          // Old reset mails pointed at the site root — make sure the recovery
+          // screen (which lives in the admin portal) is what gets rendered.
+          const adminPath = `/${ADMIN_SLUG}`
+          if (!window.location.pathname.startsWith(adminPath)) {
+            window.location.replace(adminPath)
+          }
+        }
+      })
+      .catch(() => {
+        setRecovery({
+          active: false,
+          error: "রিসেট লিংকটা ব্যবহার করা গেল না। আবার চেষ্টা করুন। / Could not use the reset link.",
+        })
+      })
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -133,15 +202,52 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const sendPasswordReset = useCallback(async (email: string): Promise<{ success: boolean; error?: string }> => {
     const cleanEmail = email.trim().toLowerCase()
     if (!cleanEmail) return { success: false, error: "ইমেইল দিন। / Enter your email." }
+    // Land back on the admin portal (not the public home page) so the
+    // "set a new password" screen can take over. The URL must be listed in
+    // Supabase → Authentication → URL Configuration, otherwise Supabase falls
+    // back to the Site URL for the mail link.
     const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
-      redirectTo: `${window.location.origin}/`,
+      redirectTo: `${window.location.origin}/${ADMIN_SLUG}`,
     })
     if (error) return { success: false, error: friendlyError(error.message) }
     return { success: true }
   }, [])
 
+  const completeRecovery = useCallback(async (password: string): Promise<{ success: boolean; error?: string }> => {
+    if (password.length < 8) {
+      return { success: false, error: "পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে। / Must be at least 8 characters." }
+    }
+    const { error } = await supabase.auth.updateUser({ password })
+    if (error) return { success: false, error: friendlyError(error.message) }
+
+    // The recovery session is only good for changing the password — end it and
+    // send the admin back to the normal login form.
+    try {
+      await supabase.auth.signOut()
+    } catch {
+      /* ignore — the password is already changed */
+    }
+    sessionStorage.removeItem("rm_admin_2fa")
+    sessionStorage.setItem(ADMIN_RECOVERY_DONE_KEY, "1")
+    setUser(null)
+    setRecovery({ active: false, error: "" })
+    return { success: true }
+  }, [])
+
+  const cancelRecovery = useCallback(async () => {
+    try {
+      await supabase.auth.signOut()
+    } catch {
+      /* ignore */
+    }
+    setUser(null)
+    setRecovery({ active: false, error: "" })
+  }, [])
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, changeCredentials, sendPasswordReset }}>
+    <AuthContext.Provider
+      value={{ user, loading, login, logout, changeCredentials, sendPasswordReset, recovery, completeRecovery, cancelRecovery }}
+    >
       {children}
     </AuthContext.Provider>
   )
