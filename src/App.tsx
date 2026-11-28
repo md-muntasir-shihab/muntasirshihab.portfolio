@@ -1,8 +1,9 @@
 import { BrowserRouter, Routes, Route, useLocation, Link, useParams, Navigate } from "react-router-dom"
-import { useEffect, useState, useMemo, useContext, useRef, lazy, Suspense } from "react"
+import { useEffect, useState, useMemo, useContext, useRef, lazy, Suspense, Fragment } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import { PageShell, PageTransition, MagicCard, ShimmerButton, SectionHeading, StatTicker, ThemeProvider, ThemeCtx, Navbar, Footer, ScrollProgress, BackToTop } from "./components/ui-kit"
 import { type Lang, ADMIN_SLUG } from "./lib/data"
+import { livePosts, sortPosts, isLive, formatPostDate, monthKey, monthLabel } from "./lib/blog"
 import { StoreProvider, useStore, sanitize, ADMIN_2FA_PASSPHRASE } from "./lib/store"
 import { supabase } from "./lib/supabase"
 import { useAuth, AuthProvider } from "./hooks/useAuth"
@@ -521,6 +522,16 @@ function PublicApp({ lang, setLang }:{ lang:Lang, setLang:(l:Lang)=>void }){
   )
 }
 
+/** Re-renders on an interval so a scheduled post appears by itself. */
+function useNow(intervalMs = 60000) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), intervalMs)
+    return () => clearInterval(id)
+  }, [intervalMs])
+  return now
+}
+
 // ================== HOME ==================
 function HomePage({ lang, setLang, onSelectProject }:{lang:Lang,setLang:(l:Lang)=>void,onSelectProject:(p:any)=>void}){
   const {theme}=useContext(ThemeCtx); const lt=theme==="light"
@@ -923,37 +934,135 @@ function ProjectsPage({lang,setLang,onSelectProject}:{lang:Lang,setLang:(l:Lang)
 // ============ BLOG ============
 function BlogPage({lang,setLang,onSelectBlog}:{lang:Lang,setLang:(l:Lang)=>void,onSelectBlog:(b:any)=>void}){
   const { blogPosts, pageBackgroundMap: bgMap } = useStore()
+  // Sorting, "is it live yet?" and the newspaper lead story all come from the
+  // post's publish timestamp — nothing has to be arranged by hand.
+  const now = useNow(60000)
+  const posts = livePosts(blogPosts, now)
+  const [lead, ...rest] = posts
+
+  // group the remaining stories by month so the page reads like a paper
+  const groups: { key: string; label: string; posts: typeof rest }[] = []
+  for (const post of rest) {
+    const key = monthKey(post)
+    const last = groups[groups.length - 1]
+    if (last && last.key === key) last.posts.push(post)
+    else groups.push({ key, label: monthLabel(post, lang), posts: [post] })
+  }
+
+  const today = new Date(now).toLocaleDateString(lang === "bn" ? "bn-BD" : "en-GB", { day: "numeric", month: "long", year: "numeric" })
+
   return (
     <PageShell bg={bgMap["/blog"]} lang={lang} setLang={setLang} title={t("Blog","ব্লগ",lang)} subtitle={t("Articles & Notes","লেখালেখি ও নোটস",lang)}>
-      <div className="max-w-5xl mx-auto px-4 sm:px-5 md:px-8 mt-8 grid md:grid-cols-3 gap-5">
-        {blogPosts.map(post=>(
-          <div key={post.slug} className="cursor-pointer" onClick={() => onSelectBlog(post)}>
-            <MagicCard className="h-full">
-              {post.image && (
-                <div className="aspect-[16/10] w-full overflow-hidden rounded-[12px] border border-[var(--line)] mb-3 bg-[var(--surface-2)]">
-                  <img src={post.image} alt={post.title[lang]} loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-500" />
+      <div className="max-w-5xl mx-auto px-4 sm:px-5 md:px-8 mt-8">
+        {/* masthead — newest story is always in the top slot */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-3">
+          <div className="kicker">{t("JOURNAL","জার্নাল",lang)}</div>
+          <div className="text-[11px] font-mono text-[var(--muted)]">{today}</div>
+        </div>
+
+        {posts.length === 0 ? (
+          <div className="glass rounded-[14px] px-6 py-16 text-center mt-8">
+            <div className="text-[16px] font-[600] text-[var(--ink)]">{t("No articles published yet.","এখনো কোনো লেখা প্রকাশিত হয়নি।",lang)}</div>
+            <div className="text-[13px] text-[var(--muted)] mt-2">{t("Published posts appear here automatically, newest first.","প্রকাশিত লেখা এখানে স্বয়ংক্রিয়ভাবে নতুন থেকে পুরোনো ক্রমে আসবে।",lang)}</div>
+          </div>
+        ) : (
+          <>
+            {/* LEAD STORY */}
+            <article
+              onClick={() => onSelectBlog(lead)}
+              className="group grid lg:grid-cols-[1.3fr_1fr] gap-6 lg:gap-10 items-start mt-7 cursor-pointer"
+            >
+              {lead.image ? (
+                <div className="aspect-[16/10] w-full overflow-hidden rounded-[14px] border border-[var(--line)] bg-[var(--surface-2)]">
+                  <img src={lead.image} alt={lead.title[lang]} decoding="async" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]" />
+                </div>
+              ) : (
+                <div className="aspect-[16/10] w-full rounded-[14px] border border-dashed border-[var(--line-strong)] bg-[var(--surface-2)] flex items-center justify-center">
+                  <span className="text-[11px] font-mono text-[var(--muted)]">MS</span>
                 </div>
               )}
-              <div className="text-[11px] font-mono text-[var(--accent)]">{post.date} | {post.read}</div>
-              <div className="text-[18px] font-[650] mt-2 leading-snug tracking-[-0.011em]">{post.title[lang]}</div>
-              <div className="text-[13.4px] text-[var(--muted)] mt-2 line-clamp-3">{post.excerpt[lang]}</div>
-              <div className="flex flex-wrap gap-1.5 mt-4">
-                {(post.tags || []).map(tg=><span key={tg} className="text-[10px] px-2.5 py-[3px] rounded-full bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]">{tg}</span>)}
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.16em] px-2 py-[3px] rounded-full bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--line)]">
+                    {t("Latest","সর্বশেষ",lang)}
+                  </span>
+                  <span className="text-[11px] font-mono text-[var(--muted)]">{formatPostDate(lead, lang)}</span>
+                </div>
+                <h2 className="h-display text-[26px] sm:text-[30px] md:text-[34px] leading-[1.1] mt-3 text-[var(--ink)]">
+                  {lead.title[lang]}
+                </h2>
+                <p className="text-[14.5px] leading-relaxed text-[var(--muted)] mt-3 line-clamp-4">{lead.excerpt[lang]}</p>
+                <div className="flex items-center gap-3 mt-4 text-[12px] text-[var(--muted)]">
+                  <span>{lead.read}</span>
+                  <span className="w-1 h-1 rounded-full bg-[var(--line-strong)]" />
+                  <span className="text-[var(--accent)] inline-flex items-center gap-1">{t("Read article","লেখাটি পড়ুন",lang)} <ArrowUpRight size={13}/></span>
+                </div>
+                {(lead.tags || []).length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-4">
+                    {lead.tags.map(tg=><span key={tg} className="text-[10.5px] px-2.5 py-[3px] rounded-full bg-[var(--surface-2)] border border-[var(--line)] text-[var(--accent)]">{tg}</span>)}
+                  </div>
+                )}
               </div>
-            </MagicCard>
-          </div>
-        ))}
+            </article>
+
+            {rest.length > 0 && (
+              <section className="mt-12">
+                <div className="flex items-end justify-between gap-3 border-b border-[var(--line)] pb-3 mb-6">
+                  <h3 className="text-[15px] font-[600] text-[var(--ink)]">{t("All articles","সব লেখা",lang)}</h3>
+                  <span className="text-[11px] font-mono text-[var(--muted)]">{rest.length} {t("more","আরও",lang)}</span>
+                </div>
+
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-8">
+                  {groups.map(group => (
+                    <Fragment key={group.key}>
+                      <div className="col-span-full flex items-center gap-3 pt-1">
+                        <span className="text-[11px] font-mono uppercase tracking-[0.16em] text-[var(--muted)]">{group.label}</span>
+                        <span className="flex-1 h-px bg-[var(--line)]" />
+                      </div>
+                      {group.posts.map(post => (
+                        <article key={post.slug} onClick={() => onSelectBlog(post)} className="group cursor-pointer min-w-0">
+                          {post.image && (
+                            <div className="aspect-[16/10] w-full overflow-hidden rounded-[10px] border border-[var(--line)] mb-3 bg-[var(--surface-2)]">
+                              <img src={post.image} alt={post.title[lang]} loading="lazy" decoding="async" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
+                            </div>
+                          )}
+                          <div className="text-[11px] font-mono text-[var(--accent)]">{formatPostDate(post, lang)} · {post.read}</div>
+                          <h4 className="text-[16.5px] font-[600] leading-snug tracking-[-0.01em] mt-1.5 text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors">{post.title[lang]}</h4>
+                          <p className="text-[13px] text-[var(--muted)] mt-1.5 line-clamp-3">{post.excerpt[lang]}</p>
+                        </article>
+                      ))}
+                    </Fragment>
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
+        )}
       </div>
     </PageShell>
   )
 }
+
 function BlogDetail({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
   const {slug}=useParams()
-  const { blogPosts } = useStore()
-  const post = blogPosts.find(b=>b.slug===slug)
-  if(!post) return <Navigate to="/blog" replace />
+  const { blogPosts, loading } = useStore()
+  const now = useNow(60000)
+  const post = sortPosts(blogPosts).find(b=>b.slug===slug)
+  // While the store is still hydrating we cannot know whether the slug exists —
+  // bouncing to /blog here would break every deep link on a cold load.
+  if (loading && !post) {
+    return (
+      <PageShell bg="starGlow" lang={lang} setLang={setLang} title={t("Blog","ব্লগ",lang)}>
+        <div className="max-w-3xl mx-auto px-4 sm:px-5 md:px-8 mt-16 text-center text-[13px] text-[var(--muted)]">
+          {t("Loading article…","লেখাটি লোড হচ্ছে…",lang)}
+        </div>
+      </PageShell>
+    )
+  }
+  // a draft or a not-yet-due scheduled post has no public URL
+  if(!post || !isLive(post, now)) return <Navigate to="/blog" replace />
   return (
-    <PageShell bg="starGlow" lang={lang} setLang={setLang} title={post.title[lang]} subtitle={`${post.date} | ${post.read}`} description={post.excerpt[lang]}>
+    <PageShell bg="starGlow" lang={lang} setLang={setLang} title={post.title[lang]} subtitle={`${formatPostDate(post, lang)} | ${post.read}`} description={post.excerpt[lang]}>
       <article className="max-w-3xl mx-auto px-4 sm:px-5 md:px-8 mt-8">
         <MagicCard>
           {post.image && (
