@@ -20,20 +20,12 @@ export const supabase: SupabaseClient = createClient(
 )
 
 // ========================
-// Admin Supabase (service role key — bypasses RLS)
-// ⚠️ শুধু admin-only operations এ ব্যবহার করো
-// এটা client-side ও কাজ করবে, কিন্তু production এ server-side ভালো
+// Admin Supabase (service role)
+// ⚠️ SECURITY: a service-role key bypasses RLS, so it must NEVER be shipped to
+// the browser. The old client-side `supabaseAdmin` client was removed (it was
+// unused) and the key is no longer inlined by vite.config.ts. Use a Supabase
+// Edge Function / server route if you need admin-privileged queries.
 // ========================
-const serviceRoleKey = import.meta.env.SUPABASE_SERVICE_ROLE_KEY
-
-export const supabaseAdmin: SupabaseClient | null = serviceRoleKey
-  ? createClient(supabaseUrl || "", serviceRoleKey, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-    })
-  : null
 
 // ========================
 // Storage Utility Functions

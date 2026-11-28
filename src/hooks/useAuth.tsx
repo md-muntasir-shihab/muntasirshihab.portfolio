@@ -3,18 +3,23 @@
 // Firebase configured থাকলে Firebase Auth, না থাকলে demo auth
 
 import { useState, useEffect, useCallback, createContext, useContext, ReactNode } from "react"
-import {
-  firebaseLogin,
-  firebaseLogout,
-  onFirebaseAuthChange,
-  reauthenticateUser,
-  updateUserEmail,
-  updateUserPassword,
-} from "../lib/firebase"
 import { adminSecurity } from "../lib/store"
+import { ADMIN_SLUG } from "../lib/data"
 
 // Firebase configured কিনা চেক করো
 const isFirebaseConfigured = Boolean(import.meta.env.VITE_FIREBASE_API_KEY)
+
+// PERF: the Firebase SDK (~180 kB gzip) is loaded on demand — only inside the
+// admin panel, and only when the build actually has Firebase credentials.
+const loadFirebase = () => import("../lib/firebase")
+
+function isAdminPath(): boolean {
+  try {
+    return typeof window !== "undefined" && window.location.pathname.startsWith(`/${ADMIN_SLUG}`)
+  } catch {
+    return false
+  }
+}
 
 export interface AuthUser {
   uid: string
@@ -40,35 +45,51 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    if (isFirebaseConfigured) {
-      // Firebase auth state listener
-      const unsubscribe = onFirebaseAuthChange((firebaseUser) => {
-        if (firebaseUser) {
-          setUser({
-            uid: firebaseUser.uid,
-            email: firebaseUser.email,
-            displayName: firebaseUser.displayName,
-            photoURL: firebaseUser.photoURL,
-            provider: "firebase",
+    // Public visitors never need auth. Skip the Firebase chunk entirely.
+    if (isFirebaseConfigured && isAdminPath()) {
+      let unsubscribe: (() => void) | undefined
+      let cancelled = false
+
+      // Firebase auth state listener (loaded lazily)
+      loadFirebase()
+        .then(({ onFirebaseAuthChange }) => {
+          if (cancelled) return
+          unsubscribe = onFirebaseAuthChange((firebaseUser) => {
+            if (firebaseUser) {
+              setUser({
+                uid: firebaseUser.uid,
+                email: firebaseUser.email,
+                displayName: firebaseUser.displayName,
+                photoURL: firebaseUser.photoURL,
+                provider: "firebase",
+              })
+            } else {
+              // Firebase এ logged out — demo auth চেক করো
+              const demoAuthed = sessionStorage.getItem("rm_admin_authed") === "1"
+              if (demoAuthed) {
+                setUser({
+                  uid: "demo-admin",
+                  email: adminSecurity.EMAIL,
+                  displayName: "Admin (Demo)",
+                  photoURL: null,
+                  provider: "demo",
+                })
+              } else {
+                setUser(null)
+              }
+            }
+            setLoading(false)
           })
-        } else {
-          // Firebase এ logged out — demo auth চেক করো
-          const demoAuthed = sessionStorage.getItem("rm_admin_authed") === "1"
-          if (demoAuthed) {
-            setUser({
-              uid: "demo-admin",
-              email: adminSecurity.EMAIL,
-              displayName: "Admin (Demo)",
-              photoURL: null,
-              provider: "demo",
-            })
-          } else {
-            setUser(null)
-          }
-        }
-        setLoading(false)
-      })
-      return unsubscribe
+        })
+        .catch((err) => {
+          console.warn("[Auth] Firebase SDK failed to load:", err)
+          if (!cancelled) setLoading(false)
+        })
+
+      return () => {
+        cancelled = true
+        unsubscribe?.()
+      }
     } else {
       // Demo mode — sessionStorage থেকে auth state পড়ো
       const demoAuthed = sessionStorage.getItem("rm_admin_authed") === "1"
@@ -94,9 +115,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Firebase Auth attempt
     if (isFirebaseConfigured) {
       try {
+        const { firebaseLogin } = await loadFirebase()
         await firebaseLogin(resolvedEmail, password)
         return { success: true }
-      } catch (err: any) {
+      } catch {
         // Firebase login failed — fall through to demo check
       }
     }
@@ -129,7 +151,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     if (isFirebaseConfigured) {
-      await firebaseLogout()
+      try {
+        const { firebaseLogout } = await loadFirebase()
+        await firebaseLogout()
+      } catch {
+        /* Firebase unavailable — still clear the local session */
+      }
     }
     sessionStorage.removeItem("rm_admin_authed")
     sessionStorage.removeItem("rm_admin_2fa")
@@ -141,6 +168,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Firebase mode: reauthenticate then update
     if (isFirebaseConfigured && user?.provider === "firebase") {
       try {
+        const { reauthenticateUser, updateUserEmail, updateUserPassword } = await loadFirebase()
         await reauthenticateUser(opts.currentPassword)
         if (opts.newEmail) {
           await updateUserEmail(opts.newEmail)

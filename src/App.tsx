@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route, useLocation, Link, useParams, Navigate } from "react-router-dom"
-import { useEffect, useState, useMemo, useContext, useRef } from "react"
+import { useEffect, useState, useMemo, useContext, useRef, lazy, Suspense } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import { PageShell, PageTransition, MagicCard, ShimmerButton, SectionHeading, StatTicker, ThemeProvider, ThemeCtx, Navbar, Footer, ScrollProgress, BackToTop } from "./components/ui-kit"
 import { profile, experience, skills, projects, blogPosts, testimonials, services, education, achievements, type Lang, ADMIN_SLUG } from "./lib/data"
@@ -11,23 +11,29 @@ import { verifyTOTP, generateSecret, getOTPAuthURI, encryptSecret, decryptSecret
 import { sendContactNotification, sendVisitorConfirmation, sendCvDownloadNotification } from "./lib/email"
 import { toast, Toaster } from "sonner"
 import { incrementCvDownload, getCvDownloadCount, incrementVisitorCount } from "./lib/upstash"
-import { GitHubLiveStats } from "./components/GitHubLiveStats"
-import ProfileEditor from "./components/admin/ProfileEditor"
-import ExperienceManager from "./components/admin/ExperienceManager"
-import EducationManager from "./components/admin/EducationManager"
-import SkillsManager from "./components/admin/SkillsManager"
-import ProjectsManager from "./components/admin/ProjectsManager"
-import AchievementsManager from "./components/admin/AchievementsManager"
-import SectionsManager from "./components/admin/SectionsManager"
-import PageBackgroundsManager from "./components/admin/PageBackgroundsManager"
-import TestimonialsManager from "./components/admin/TestimonialsManager"
-import ContactHireManager from "./components/admin/ContactHireManager"
-import BlogManager from "./components/admin/BlogManager"
-import CVManager from "./components/admin/CVManager"
-import MediaManager from "./components/admin/MediaManager"
-import AtsCvModal from "./components/AtsCvModal"
-import AnalyticsDashboard from "./components/admin/AnalyticsDashboard"
-import EmailManager from "./components/admin/EmailManager"
+
+// ---- Code splitting -------------------------------------------------------
+// Everything below is only needed on a specific screen. Loading these lazily
+// keeps the first paint bundle small (previously >2 MB of JS on every page).
+const GitHubLiveStats = lazy(() =>
+  import("./components/GitHubLiveStats").then(m => ({ default: m.GitHubLiveStats }))
+)
+const AtsCvModal = lazy(() => import("./components/AtsCvModal"))
+const ProfileEditor = lazy(() => import("./components/admin/ProfileEditor"))
+const ExperienceManager = lazy(() => import("./components/admin/ExperienceManager"))
+const EducationManager = lazy(() => import("./components/admin/EducationManager"))
+const SkillsManager = lazy(() => import("./components/admin/SkillsManager"))
+const ProjectsManager = lazy(() => import("./components/admin/ProjectsManager"))
+const AchievementsManager = lazy(() => import("./components/admin/AchievementsManager"))
+const SectionsManager = lazy(() => import("./components/admin/SectionsManager"))
+const PageBackgroundsManager = lazy(() => import("./components/admin/PageBackgroundsManager"))
+const TestimonialsManager = lazy(() => import("./components/admin/TestimonialsManager"))
+const ContactHireManager = lazy(() => import("./components/admin/ContactHireManager"))
+const BlogManager = lazy(() => import("./components/admin/BlogManager"))
+const CVManager = lazy(() => import("./components/admin/CVManager"))
+const MediaManager = lazy(() => import("./components/admin/MediaManager"))
+const AnalyticsDashboard = lazy(() => import("./components/admin/AnalyticsDashboard"))
+const EmailManager = lazy(() => import("./components/admin/EmailManager"))
 import { trackVisitor, sendDuration, trackCvDownload, getGeo } from "./lib/analytics"
 import confetti from "canvas-confetti"
 import {
@@ -78,11 +84,30 @@ export default function App(){
   const [lang, setLang] = useState<Lang>(()=> (localStorage.getItem("rm_lang") as Lang) || "en")
   useEffect(()=>{ localStorage.setItem("rm_lang", lang); document.documentElement.lang = lang }, [lang])
   useEffect(()=>{
-    incrementVisitorCount().catch(err => console.error("Failed to increment visitor count:", err))
-    trackVisitor()
+    // Analytics must never compete with the first paint. Wait until the
+    // browser is idle (or 2.5s, whichever comes first) before firing the
+    // visitor counter + geo lookup.
+    let cancelled = false
+    const start = () => {
+      if (cancelled) return
+      incrementVisitorCount().catch(err => console.warn("[Analytics] visitor count failed:", err))
+      trackVisitor()
+    }
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void }
+    let idleId: number | undefined
+    let timeoutId: ReturnType<typeof setTimeout> | undefined
+    if (typeof w.requestIdleCallback === "function") {
+      idleId = w.requestIdleCallback(start, { timeout: 2500 })
+    } else {
+      timeoutId = setTimeout(start, 2500)
+    }
+
     window.addEventListener("beforeunload", sendDuration)
     window.addEventListener("pagehide", sendDuration)
     return () => {
+      cancelled = true
+      if (idleId !== undefined && typeof w.cancelIdleCallback === "function") w.cancelIdleCallback(idleId)
+      if (timeoutId !== undefined) clearTimeout(timeoutId)
       window.removeEventListener("beforeunload", sendDuration)
       window.removeEventListener("pagehide", sendDuration)
     }
@@ -118,7 +143,13 @@ function MainContent({ lang, setLang }:{ lang:Lang, setLang:(l:Lang)=>void }){
     }
   }, [storeLoading, profile?.favicon])
 
-  if (storeLoading) {
+  // PERF: the public site renders instantly with the bundled defaults and
+  // hydrates from Supabase in the background. Only the admin panel (which
+  // edits that data) waits for the fetch, so it never edits stale values.
+  const isAdminRoute =
+    typeof window !== "undefined" && window.location.pathname.startsWith(`/${ADMIN_SLUG}`)
+
+  if (storeLoading && isAdminRoute) {
     return (
       <div className="min-h-screen bg-[#07070b] flex items-center justify-center">
         <div className="w-10 h-10 border-4 border-yellow-500/20 border-t-[#e7b84b] rounded-full animate-spin"/>
@@ -132,6 +163,17 @@ function MainContent({ lang, setLang }:{ lang:Lang, setLang:(l:Lang)=>void }){
         <Route path={`/${ADMIN_SLUG}/*`} element={<AdminApp lang={lang} setLang={setLang} />} />
       </Routes>
     </BrowserRouter>
+  )
+}
+
+function PanelFallback({ label = "Loading…" }: { label?: string }) {
+  return (
+    <div className="min-h-[220px] flex items-center justify-center">
+      <div className="flex flex-col items-center gap-3 text-[#8d919e]">
+        <span className="w-7 h-7 border-2 border-yellow-500/20 border-t-[#e7b84b] rounded-full animate-spin" />
+        <span className="text-[12px] font-mono">{label}</span>
+      </div>
+    </div>
   )
 }
 
@@ -199,7 +241,7 @@ function ImageCarousel({ images }: { images: string[] }) {
                 active === idx ? "border-[#e7b84b] scale-[1.03] shadow-md shadow-[#e7b84b]/10" : "border-white/10 opacity-60 hover:opacity-100"
               }`}
             >
-              <img src={img} alt={`Thumbnail ${idx}`} className="w-full h-full object-cover" />
+              <img src={img} alt={`Thumbnail ${idx}`} loading="lazy" decoding="async" className="w-full h-full object-cover" />
             </button>
           ))}
         </div>
@@ -282,7 +324,7 @@ function ProjectModal({ project, onClose, lang }: { project: any; onClose: () =>
               )}
 
               <div className="flex flex-wrap gap-1.5 pt-2">
-                {project.tags.map((tg: string) => (
+                {(project.tags || []).map((tg: string) => (
                   <span
                     key={tg}
                     className={`text-[11px] px-2.5 py-[4px] rounded-full font-mono ${
@@ -402,7 +444,7 @@ function BlogModal({ post, onClose, lang }: { post: any; onClose: () => void; la
               )}
 
               <div className="flex flex-wrap gap-1.5 pt-2">
-                {post.tags.map((tg: string) => (
+                {(post.tags || []).map((tg: string) => (
                   <span
                     key={tg}
                     className={`text-[11px] px-2.5 py-[4px] rounded-full font-mono ${
@@ -455,7 +497,7 @@ function PublicApp({ lang, setLang }:{ lang:Lang, setLang:(l:Lang)=>void }){
           <Route path="/hire-me" element={<Navigate to="/contact" replace />} />
           <Route path="/contact" element={<ContactPage lang={lang} setLang={setLang} />} />
           <Route path="/cv" element={<CvPage lang={lang} setLang={setLang} />} />
-          <Route path="/cv/ats" element={<AtsCvModal standalone={true} initialLang={lang} />} />
+          <Route path="/cv/ats" element={<Suspense fallback={<PanelFallback label="Loading CV…" />}><AtsCvModal standalone={true} initialLang={lang} /></Suspense>} />
           <Route path="*" element={<NotFoundPage lang={lang} setLang={setLang} />} />
         </Routes>
       </PageTransition>
@@ -625,6 +667,8 @@ function TorusHero(){
               <img 
                 src={profile.avatar} 
                 alt={profile.name.en} 
+                decoding="async"
+                fetchPriority="high"
                 className="w-full h-full object-cover grayscale-[20%] hover:grayscale-0 transition-all duration-500 scale-105 hover:scale-110"
               />
             ) : profile.customLogo ? (
@@ -841,7 +885,7 @@ function ExperiencePage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
                 <div className="text-[18.5px] font-[700] mt-[6px]">{ex.role[lang]}</div>
                 <div className="text-[14px] text-[#d5b96f]">{ex.company}</div>
                 <ul className="mt-3 space-y-[7px] text-[13.8px] list-disc pl-5">{ex.bullets[lang].map((b:string, bi:number)=><li key={bi}>{b}</li>)}</ul>
-                <div className="flex flex-wrap gap-2 mt-4">{ex.tags.map(tg=> <span key={tg} className="text-[11px] px-[10px] py-[4px] rounded-full bg-white/[0.05] border border-white/[0.08] text-[#ddc08a]">{tg}</span>)}</div>
+                <div className="flex flex-wrap gap-2 mt-4">{(ex.tags || []).map(tg=> <span key={tg} className="text-[11px] px-[10px] py-[4px] rounded-full bg-white/[0.05] border border-white/[0.08] text-[#ddc08a]">{tg}</span>)}</div>
               </MagicCard>
             </motion.div>
           ))}
@@ -905,21 +949,23 @@ function ProjectsPage({lang,setLang,onSelectProject}:{lang:Lang,setLang:(l:Lang)
               <div key={pr.id} className="cursor-pointer" onClick={() => onSelectProject(pr)}>
                 <MagicCard className="group h-full">
                   <div className={`aspect-[16/9.7] rounded-[14px] relative overflow-hidden ${lt?"bg-[#f0e6cf] border border-[#e5e0d4]":"bg-[#10111a] border border-white/[0.07]"}`}>
-                    {pr.img && <img src={pr.img} alt={pr.title[lang]} className="absolute inset-0 w-full h-full object-cover transition-transform group-hover:scale-105" />}
+                    {pr.img && <img src={pr.img} alt={pr.title[lang]} loading="lazy" decoding="async" className="absolute inset-0 w-full h-full object-cover transition-transform group-hover:scale-105" />}
                     <div className="absolute inset-0 opacity-[.28]" style={{background:"linear-gradient(125deg, rgba(231,184,75,.22), transparent 55%)"}}/>
                     <div className={`absolute top-3 left-3 text-[11px] font-mono px-2 py-[4px] rounded-full ${lt?"bg-white/60 border border-[#dbc897] text-[#8a6b2b]":"bg-black/40 border border-white/[0.10] text-[#e8cd8a]"}`}>{pr.year}</div>
                     <div className="absolute bottom-3 right-3"><ArrowUpRight size={17} className="text-[#e7c77a] opacity-80 group-hover:translate-x-[2px] group-hover:-translate-y-[2px] transition-transform"/></div>
                   </div>
                   <div className="mt-[14px] text-[17px] font-[650] tracking-[-0.011em]">{pr.title[lang]}</div>
                   <div className={`text-[13.5px] mt-[6px] leading-relaxed ${lt?"text-[#7a7366]":"text-[#aeb3c0]"}`}>{pr.blurb[lang]}</div>
-                  <div className="flex flex-wrap gap-[7px] mt-[12px]">{pr.tags.map(tag=><span key={tag} className={`text-[11px] px-[9px] py-[4px] rounded-full ${lt?"bg-[#f0e6cf] text-[#8a6b2b] border border-[#dbc897]":"bg-white/[0.045] border border-white/[0.076] text-[#d0b67f]"}`}>{tag}</span>)}</div>
+                  <div className="flex flex-wrap gap-[7px] mt-[12px]">{(pr.tags || []).map(tag=><span key={tag} className={`text-[11px] px-[9px] py-[4px] rounded-full ${lt?"bg-[#f0e6cf] text-[#8a6b2b] border border-[#dbc897]":"bg-white/[0.045] border border-white/[0.076] text-[#d0b67f]"}`}>{tag}</span>)}</div>
                 </MagicCard>
               </div>
             ))}
           </div>
         )}
         {tab==="github" && (
-          <GitHubLiveStats lang={lang} light={lt} />
+          <Suspense fallback={<div className="glass rounded-[18px] p-8 text-center text-[13px] text-[#8d919e]">Loading GitHub stats…</div>}>
+            <GitHubLiveStats lang={lang} light={lt} />
+          </Suspense>
         )}
       </div>
     </PageShell>
@@ -937,14 +983,14 @@ function BlogPage({lang,setLang,onSelectBlog}:{lang:Lang,setLang:(l:Lang)=>void,
             <MagicCard className="h-full">
               {post.image && (
                 <div className="aspect-[16/10] w-full overflow-hidden rounded-[12px] border border-white/[0.08] mb-3 bg-black/20">
-                  <img src={post.image} alt={post.title[lang]} className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-500" />
+                  <img src={post.image} alt={post.title[lang]} loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-500" />
                 </div>
               )}
               <div className="text-[11px] font-mono text-[#dabe75]">{post.date} | {post.read}</div>
               <div className="text-[18px] font-[650] mt-2 leading-snug tracking-[-0.011em]">{post.title[lang]}</div>
               <div className="text-[13.4px] text-[#aeb3c0] mt-2 line-clamp-3">{post.excerpt[lang]}</div>
               <div className="flex flex-wrap gap-1.5 mt-4">
-                {post.tags.map(tg=><span key={tg} className="text-[10px] px-2.5 py-[3px] rounded-full bg-white/[0.05] border border-white/[0.08] text-[#d8bc7d]">{tg}</span>)}
+                {(post.tags || []).map(tg=><span key={tg} className="text-[10px] px-2.5 py-[3px] rounded-full bg-white/[0.05] border border-white/[0.08] text-[#d8bc7d]">{tg}</span>)}
               </div>
             </MagicCard>
           </div>
@@ -964,13 +1010,13 @@ function BlogDetail({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
         <MagicCard>
           {post.image && (
             <div className="aspect-[16/9] w-full overflow-hidden rounded-[14px] border border-white/[0.08] mb-6 bg-black/20">
-              <img src={post.image} alt={post.title[lang]} className="w-full h-full object-cover" />
+              <img src={post.image} alt={post.title[lang]} decoding="async" className="w-full h-full object-cover" />
             </div>
           )}
           <div className="text-[15.5px] leading-relaxed whitespace-pre-wrap space-y-4">
             {post.content ? post.content[lang] : post.excerpt[lang]}
           </div>
-          <div className="flex flex-wrap gap-2 mt-6 text-[11.5px]">{post.tags.map(tg=><span key={tg} className="px-3 py-[5px] rounded-full bg-white/[0.045] border border-white/[0.08] text-[#dec58a]">{tg}</span>)}</div>
+          <div className="flex flex-wrap gap-2 mt-6 text-[11.5px]">{(post.tags || []).map(tg=><span key={tg} className="px-3 py-[5px] rounded-full bg-white/[0.045] border border-white/[0.08] text-[#dec58a]">{tg}</span>)}</div>
         </MagicCard>
         <div className="mt-5 text-[13px]"><Link to="/blog" className="hover:text-[#f0cf89]">{t("Back to blog","ব্লগে ফিরুন",lang)}</Link></div>
       </article>
@@ -1006,7 +1052,7 @@ function TestimonialsPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
                   <div className={`rounded-[20px] p-[20px] ${lt?"bg-white/80 border border-[#e5e0d4]":"glass"}`}>
                     <div className="flex items-center gap-3">
                       {r.avatar ? (
-                        <img src={r.avatar} alt={r.name} className="w-12 h-12 rounded-full object-cover border border-[#e7b84b]/30" />
+                        <img src={r.avatar} alt={r.name} loading="lazy" decoding="async" className="w-12 h-12 rounded-full object-cover border border-[#e7b84b]/30" />
                       ) : (
                         <div className={`w-12 h-12 rounded-full flex items-center justify-center text-[13px] font-[700] ${lt?"bg-[#f0e6cf] border border-[#dbc897] text-[#8a6b2b]":"gold-ring bg-[#14141f]"}`}>
                           {r.name.split(" ").map(n=>n[0]).join("").slice(0,2)}
@@ -1464,8 +1510,13 @@ ${services.map(s=>`${s.title.en} — ${s.desc.en} (${s.time})`).join('\n')}
   const blob = new Blob([cvText], {type:'text/plain;charset=utf-8'})
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
-  a.href = url; a.download = 'MD_MUNTASIR_SHIHAB_CV_2026.txt'; a.click()
-  URL.revokeObjectURL(url)
+  a.href = url
+  a.download = 'MD_MUNTASIR_SHIHAB_CV_2026.txt'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  // revoking too early cancels the download in Safari/Firefox
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
 }
 
 function CvPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
@@ -1474,74 +1525,80 @@ function CvPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
   const [showAtsModal, setShowAtsModal] = useState(false)
   useEffect(()=>{ getCvDownloadCount().then(setLiveCount) }, [])
   
-  const handleDownload = async (type: "designed" | "ats" = "designed") => {
-    incCv()
-    // Upstash এ real download count increment করো
-    const newCount = await incrementCvDownload()
-    if(newCount>0) setLiveCount(newCount)
-
-    // 🎉 Confetti celebration on download
-    try {
-      confetti({
-        particleCount: 90, spread: 70, origin: { y: 0.7 },
-        colors: ["#e7b84b", "#f0d78a", "#ffffff", "#22d3ee"],
-        scalar: 0.9,
-      })
-    } catch { /* ignore */ }
-
-    // Centralised tracking (geo + parsed device + Supabase insert) + email
-    let ip = "", country = ""
-    try {
-      const geo = await getGeo()
-      ip = geo.ip; country = geo.country
-    } catch { /* ignore */ }
-
-    trackCvDownload().catch(() => {})
-
-    // Email notification if enabled
-    const runCvEmail = emailSettings.sendCvNotify !== false
-    const emailCfg = {
-      resendApiKey: emailSettings.resendApiKey || hireMe.resendApiKey || undefined,
-      emailFrom: emailSettings.fromEmail || hireMe.emailFrom || undefined,
-      emailTo: emailSettings.adminEmail || hireMe.emailTo || undefined
-    }
-
-    if (runCvEmail) {
-      try {
-        const success = await sendCvDownloadNotification(ip || "Unknown", country || "Unknown", emailCfg)
-        const nextLogs = [...emailLogs]
-        nextLogs.push({
-          id: Math.random().toString(36).slice(2, 11),
-          toEmail: emailCfg.emailTo || "admin",
-          subject: `CV Downloaded: Type ${type} (IP: ${ip || "Unknown"}, Location: ${country || "Unknown"})`,
-          status: success ? "success" : "failed",
-          sentAt: new Date().toISOString(),
-          type: "cv-download",
-          cvIp: ip || "Unknown",
-          cvCountry: country || "Unknown",
-        })
-        await updateEmailLogs(nextLogs)
-      } catch (e) {
-        console.warn("Failed to send CV download email notification:", e)
-      }
-    }
-
+  // BUGFIX: the CV download used to sit behind `await getGeo()` + Resend email
+  // + Upstash counters, so on a slow connection the button felt dead for
+  // several seconds. The file now opens instantly and all tracking runs in the
+  // background.
+  const handleDownload = (type: "designed" | "ats" = "designed") => {
     const pdfUrl = type === "designed" ? profile.cvUrl : profile.atsCvUrl
     if (pdfUrl) {
       const a = document.createElement("a")
       a.href = pdfUrl
       a.target = "_blank"
+      a.rel = "noopener noreferrer"
       a.download = type === "designed" ? "MD_MUNTASIR_SHIHAB_CV.pdf" : "MD_MUNTASIR_SHIHAB_ATS_CV.pdf"
+      document.body.appendChild(a)
       a.click()
+      a.remove()
+    } else if (type === "ats") {
+      setShowAtsModal(true)
     } else {
-      if (type === "ats") {
-        setShowAtsModal(true)
-      } else {
-        generateCV(profile, education, experience, skills, tools, achievements, services)
-      }
+      generateCV(profile, education, experience, skills, tools, achievements, services)
     }
+
+    // ---- everything below is fire-and-forget analytics/notification ----
+    void (async () => {
+      try {
+        incCv()
+        const newCount = await incrementCvDownload()
+        if (newCount > 0) setLiveCount(newCount)
+      } catch { /* counter is best-effort */ }
+
+      try {
+        confetti({
+          particleCount: 90, spread: 70, origin: { y: 0.7 },
+          colors: ["#e7b84b", "#f0d78a", "#ffffff", "#22d3ee"],
+          scalar: 0.9,
+        })
+      } catch { /* ignore */ }
+
+      let ip = "", country = ""
+      try {
+        const geo = await getGeo()
+        ip = geo.ip; country = geo.country
+      } catch { /* ignore */ }
+
+      trackCvDownload().catch(() => {})
+
+      const runCvEmail = emailSettings.sendCvNotify !== false
+      const emailCfg = {
+        resendApiKey: emailSettings.resendApiKey || hireMe.resendApiKey || undefined,
+        emailFrom: emailSettings.fromEmail || hireMe.emailFrom || undefined,
+        emailTo: emailSettings.adminEmail || hireMe.emailTo || undefined
+      }
+
+      if (runCvEmail) {
+        try {
+          const success = await sendCvDownloadNotification(ip || "Unknown", country || "Unknown", emailCfg)
+          const nextLogs = [...emailLogs]
+          nextLogs.push({
+            id: Math.random().toString(36).slice(2, 11),
+            toEmail: emailCfg.emailTo || "admin",
+            subject: `CV Downloaded: Type ${type} (IP: ${ip || "Unknown"}, Location: ${country || "Unknown"})`,
+            status: success ? "success" : "failed",
+            sentAt: new Date().toISOString(),
+            type: "cv-download",
+            cvIp: ip || "Unknown",
+            cvCountry: country || "Unknown",
+          })
+          await updateEmailLogs(nextLogs)
+        } catch (e) {
+          console.warn("Failed to send CV download email notification:", e)
+        }
+      }
+    })()
   }
-  
+
   // Live count থাকলে সেটা দেখাও, না হলে local count
   const count = liveCount ?? cvCount
   return (
@@ -1573,7 +1630,9 @@ function CvPage({lang,setLang}:{lang:Lang,setLang:(l:Lang)=>void}){
       </div>
 
       {showAtsModal && (
-        <AtsCvModal onClose={() => setShowAtsModal(false)} initialLang={lang} />
+        <Suspense fallback={null}>
+          <AtsCvModal onClose={() => setShowAtsModal(false)} initialLang={lang} />
+        </Suspense>
       )}
     </PageShell>
   )
@@ -1791,7 +1850,9 @@ function AdminApp({ lang, setLang }:{lang:Lang, setLang:(l:Lang)=>void}){
             <Link to={`/${ADMIN_SLUG}/security`} className="text-[11px] text-[#d5b96f] hover:underline cursor-pointer">{t("Manage","ম্যানেজ",lang)}</Link>
           </div>
           <div className="p-5 md:p-8">
-            <AdminPanel activeKey={activeKey} lang={lang}/>
+            <Suspense fallback={<PanelFallback />}>
+              <AdminPanel activeKey={activeKey} lang={lang}/>
+            </Suspense>
           </div>
         </main>
       </div>

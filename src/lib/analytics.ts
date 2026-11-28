@@ -42,6 +42,11 @@ function getSessionId(): string {
 // ipapi.co can be slow or rate-limited; give it a short timeout and a fallback.
 export async function getGeo(): Promise<{ ip: string; country: string; city: string }> {
   const empty = { ip: "", country: "", city: "" }
+
+  // PERF: never do a third-party lookup on a metered/slow connection.
+  const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection
+  if (conn?.saveData || conn?.effectiveType === "2g" || conn?.effectiveType === "slow-2g") return empty
+
   const withTimeout = (ms: number) =>
     new Promise<never>((_, rej) => setTimeout(() => rej(new Error("geo timeout")), ms))
 
@@ -64,7 +69,7 @@ export async function getGeo(): Promise<{ ip: string; country: string; city: str
 
   for (const p of providers) {
     try {
-      return await Promise.race([p(), withTimeout(5000)])
+      return await Promise.race([p(), withTimeout(3500)])
     } catch {
       // try next provider
     }

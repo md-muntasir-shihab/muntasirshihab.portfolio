@@ -391,12 +391,29 @@ export function SectionHeading({kicker, title, right}:{kicker?:string, title:str
 }
 
 export function ScrollProgress(){
-  const [p,setP]=useState(0)
+  // PERF: mutate the bar directly inside a rAF instead of setState on every
+  // scroll event (was re-rendering React on each pixel of scroll).
+  const ref = useRef<HTMLDivElement>(null)
   useEffect(()=>{
-    const h=()=> setP(window.scrollY / (document.body.scrollHeight - innerHeight))
-    addEventListener('scroll', h, {passive:true}); return ()=>removeEventListener('scroll', h)
+    let raf = 0
+    const update = () => {
+      raf = 0
+      const el = document.documentElement
+      const max = el.scrollHeight - window.innerHeight
+      const p = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0
+      if (ref.current) ref.current.style.transform = `scaleX(${p})`
+    }
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update) }
+    addEventListener('scroll', onScroll, {passive:true})
+    addEventListener('resize', onScroll, {passive:true})
+    update()
+    return ()=>{
+      removeEventListener('scroll', onScroll)
+      removeEventListener('resize', onScroll)
+      if (raf) cancelAnimationFrame(raf)
+    }
   },[])
-  return <div className="fixed left-0 top-0 h-[2.5px] bg-[#e7b84b] z-[60]" style={{width: `${p*100}%`, boxShadow:"0 0 16px rgba(231,184,75,.45)"}}/>
+  return <div ref={ref} className="fixed left-0 top-0 h-[2.5px] w-full bg-[#e7b84b] z-[60] origin-left" style={{transform:"scaleX(0)", boxShadow:"0 0 16px rgba(231,184,75,.45)"}}/>
 }
 
 export function CustomCursor(){
@@ -404,16 +421,34 @@ export function CustomCursor(){
   const ring = useRef<HTMLDivElement>(null)
   useEffect(()=>{
     if (window.matchMedia("(pointer: coarse)").matches) return
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+
     let mx = innerWidth/2, my = innerHeight/2, rx=mx, ry=my
-    const move = (e:MouseEvent)=>{ mx=e.clientX; my=e.clientY; if(dot.current){ dot.current.style.transform=`translate(${mx-3}px,${my-3}px)` } }
+    let id = 0
+    let lastMove = 0
+
     const rafLoop=()=>{
       rx += (mx-rx)*0.17; ry += (my-ry)*0.17
       if(ring.current) ring.current.style.transform=`translate(${rx-19}px,${ry-19}px)`
-      requestAnimationFrame(rafLoop)
+      // PERF: stop the loop when the cursor has settled instead of burning
+      // a frame callback forever.
+      if (performance.now() - lastMove > 1200 && Math.abs(mx-rx) < 0.4 && Math.abs(my-ry) < 0.4) {
+        id = 0
+        return
+      }
+      id = requestAnimationFrame(rafLoop)
     }
-    const id=requestAnimationFrame(rafLoop)
-    window.addEventListener('mousemove', move)
-    return ()=>{ cancelAnimationFrame(id); window.removeEventListener('mousemove', move)}
+
+    const move = (e:MouseEvent)=>{
+      mx=e.clientX; my=e.clientY; lastMove = performance.now()
+      if(dot.current){ dot.current.style.transform=`translate(${mx-3}px,${my-3}px)` }
+      if (!id) id = requestAnimationFrame(rafLoop)
+    }
+
+    lastMove = performance.now()
+    id = requestAnimationFrame(rafLoop)
+    window.addEventListener('mousemove', move, {passive:true})
+    return ()=>{ if(id) cancelAnimationFrame(id); window.removeEventListener('mousemove', move)}
   },[])
   return (
     <>
@@ -426,7 +461,14 @@ export function CustomCursor(){
 export function BackToTop(){
   const [show,setShow]=useState(false)
   const lang = (localStorage.getItem("rm_lang") as Lang) || "en"
-  useEffect(()=>{ const f=()=>setShow(scrollY>520); addEventListener('scroll',f); return()=>removeEventListener('scroll',f)},[])
+  useEffect(()=>{
+    // PERF: passive listener + rAF throttle
+    let raf = 0
+    const f=()=>{ raf = 0; setShow(window.scrollY > 520) }
+    const onScroll=()=>{ if(!raf) raf = requestAnimationFrame(f) }
+    addEventListener('scroll', onScroll, {passive:true})
+    return ()=>{ removeEventListener('scroll', onScroll); if(raf) cancelAnimationFrame(raf) }
+  },[])
   if(!show) return null
   return (
     <button onClick={()=>scrollTo({top:0,behavior:'smooth'})}

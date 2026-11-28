@@ -172,10 +172,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }))
 
 
+  // Safety net: never leave the app on a loading spinner forever.
+  useEffect(() => {
+    const t = setTimeout(() => setLoading(false), 10000)
+    return () => clearTimeout(t)
+  }, [])
+
   useEffect(() => {
     async function loadData() {
+      // PERF: both queries used to run one after another. Run them in parallel
+      // and give up after 8s so a slow/unreachable Supabase never blocks the UI.
+      const withTimeout = <T,>(p: PromiseLike<T>): Promise<T> =>
+        Promise.race([
+          Promise.resolve(p),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Supabase request timed out")), 8000)),
+        ])
+
       try {
-        const { data, error } = await supabase.from("portfolio_content").select("*")
+        const [contentResult, cvResult] = await withTimeout(Promise.all([
+          supabase.from("portfolio_content").select("*"),
+          supabase.from("cv_downloads").select("*", { count: "exact", head: true }),
+        ]))
+
+        const { data, error } = contentResult
         if (error) throw error
 
         let dbState: Partial<StoreShape> = {}
@@ -185,10 +204,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           })
         }
 
-        // Fetch cv downloads
-        const { count: cvDownloadsCount, error: cvError } = await supabase
-          .from("cv_downloads")
-          .select("*", { count: "exact", head: true })
+        const { count: cvDownloadsCount, error: cvError } = cvResult
 
         setState((s) => {
           let mergedProfile = s.profile;
