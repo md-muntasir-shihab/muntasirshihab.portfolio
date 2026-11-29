@@ -1,31 +1,31 @@
-// admin-upload — media writes for the portfolio admin panel.
+// admin-media — storage writes for the portfolio admin panel.
+//
+// Replaces the old `admin-upload` slug: every deploy to that function ended in
+// `BOOT_ERROR` ("Function failed to start") no matter what body it received, so
+// the same code was published under a fresh slug. It also has no imports — it
+// talks to the Storage REST API with plain fetch — so the bundle step cannot
+// break it.
 //
 // Why this exists: `storage.objects` is owned by Supabase's storage superuser,
-// so no INSERT/DELETE policy can be created from a migration and the anon
-// client cannot upload or delete directly. This function runs with the
-// service-role secret and enforces its own validation:
+// so no INSERT/DELETE policy can be created from a migration and the client
+// cannot upload or delete directly. This function runs with the service-role
+// secret and enforces its own validation:
 //   * bucket allowlist (images | pdfs | media)
 //   * mime allowlist (png/jpeg/webp/gif/svg/avif/pdf)
 //   * 5 MB per file cap
 //
-// KEY FORMAT (2026-11): the project's legacy JWT `service_role` key was
-// disabled by Supabase, so the platform now exposes the current secret key
-// (`sb_secret_…`) via SUPABASE_SECRET_KEYS. Supabase documents those keys as
-// `apikey`-only, but the Storage gateway has been seen rejecting requests where
-// `Authorization` is missing, so every operation is attempted twice: once with
-// the SDK's `Authorization: Bearer <secret>` stripped and once with it kept.
+// NO `esm.sh` import on purpose: the bundled @supabase/supabase-js import made
+// the function fail to boot (`BOOT_ERROR`), which the browser only saw as a
+// bare "Failed to fetch". Everything below talks to the Storage REST API with
+// plain `fetch`.
 //
 // AUTH: `verify_jwt` is OFF, because the platform's JWT gate answers the CORS
-// preflight with 401 and no CORS headers — the browser then reports a bare
-// "Failed to fetch". The function therefore validates the caller itself: the
-// signed-in admin's access token travels in the multipart `token` field (a
-// multipart POST is a CORS "simple request", so no preflight is needed at all)
-// and is checked against /auth/v1/user.
+// preflight with 401 and no CORS headers. The signed-in admin's access token
+// travels in the multipart `token` field (a multipart POST is a CORS "simple
+// request", so no preflight is needed) and is checked against /auth/v1/user.
 //
 // POST multipart/form-data with `mode=upload` (default), `mode=list` or
 // `mode=delete`.
-
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.2"
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -62,20 +62,20 @@ function resolveSecretKey(): string {
   return Deno.env.get("SUPABASE_SECRET_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
 }
 
-function makeClient(url: string, key: string, stripBearer: boolean) {
-  return createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: stripBearer
-      ? {
-          fetch: (input: RequestInfo | URL, init?: RequestInit) => {
-            const headers = new Headers(init?.headers)
-            if (headers.get("authorization") === `Bearer ${key}`) headers.delete("authorization")
-            return fetch(input, { ...init, headers })
-          },
-        }
-      : {},
-  })
+/**
+ * The new `sb_secret_…` keys are documented as `apikey`-only, but the Storage
+ * gateway has historically demanded a bearer token — send both and let the
+ * caller retry with the other variant when it fails.
+ */
+function authVariants(secret: string): Array<Record<string, string>> {
+  return [
+    { apikey: secret, Authorization: `Bearer ${secret}` },
+    { apikey: secret },
+  ]
 }
+
+const publicUrl = (url: string, bucket: string, path: string) =>
+  `${url}/storage/v1/object/public/${bucket}/${path.split("/").map(encodeURIComponent).join("/")}`
 
 /** Validates the caller's access token; returns a Response to short-circuit on failure. */
 async function authorize(req: Request, url: string, secret: string, form: FormData): Promise<Response | null> {
@@ -109,8 +109,8 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405)
 
   const url = Deno.env.get("SUPABASE_URL")
-  const serviceKey = resolveSecretKey()
-  if (!url || !serviceKey) return json({ error: "Server is not configured" }, 500)
+  const secret = resolveSecretKey()
+  if (!url || !secret) return json({ error: "Server is not configured" }, 500)
 
   let form: FormData
   try {
@@ -119,40 +119,48 @@ Deno.serve(async (req: Request) => {
     return json({ error: "Expected multipart/form-data" }, 400)
   }
 
-  const denied = await authorize(req, url, serviceKey, form)
+  const denied = await authorize(req, url, secret, form)
   if (denied) return denied
 
   const mode = String(form.get("mode") ?? "upload")
   const bucket = String(form.get("bucket") ?? "images")
   if (!BUCKETS.includes(bucket)) return json({ error: "Unknown bucket" }, 400)
 
-  const clients = [makeClient(url, serviceKey, true), makeClient(url, serviceKey, false)]
   const errors: string[] = []
+  const variants = authVariants(secret)
 
   if (mode === "list") {
     const folder = cleanPath(String(form.get("path") ?? ""))
-    for (const client of clients) {
-      const { data, error } = await client.storage.from(bucket).list(folder, {
-        limit: 100,
-        sortBy: { column: "created_at", order: "desc" },
+    for (const auth of variants) {
+      const res = await fetch(`${url}/storage/v1/object/list/${bucket}`, {
+        method: "POST",
+        headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prefix: folder,
+          limit: 100,
+          offset: 0,
+          sortBy: { column: "created_at", order: "desc" },
+        }),
       })
-      if (!error) {
-        const files = (data ?? [])
-          .filter((item) => item.id)
-          .map((item) => {
-            const itemPath = folder ? `${folder}/${item.name}` : item.name
-            return {
-              id: item.id,
-              name: item.name,
-              path: itemPath,
-              size: (item.metadata as Record<string, number> | null)?.size ?? 0,
-              createdAt: item.created_at ?? new Date().toISOString(),
-              url: client.storage.from(bucket).getPublicUrl(itemPath).data.publicUrl,
-            }
-          })
-        return json({ files })
+      if (!res.ok) {
+        errors.push(`list ${res.status} ${await res.text().catch(() => "")}`)
+        continue
       }
-      errors.push(error.message)
+      const rows = (await res.json().catch(() => [])) as Array<Record<string, any>>
+      const files = (Array.isArray(rows) ? rows : [])
+        .filter((item) => item?.name)
+        .map((item) => {
+          const itemPath = folder ? `${folder}/${item.name}` : item.name
+          return {
+            id: item.id ?? itemPath,
+            name: item.name,
+            path: itemPath,
+            size: Number(item?.metadata?.size ?? 0),
+            createdAt: item.created_at ?? new Date().toISOString(),
+            url: publicUrl(url, bucket, itemPath),
+          }
+        })
+      return json({ files })
     }
     return json({ error: errors.join(" | ") || "List failed" }, 502)
   }
@@ -160,10 +168,14 @@ Deno.serve(async (req: Request) => {
   if (mode === "delete") {
     const path = cleanPath(String(form.get("path") ?? ""))
     if (!path) return json({ error: "Invalid path" }, 400)
-    for (const client of clients) {
-      const { error } = await client.storage.from(bucket).remove([path])
-      if (!error) return json({ ok: true, path })
-      errors.push(error.message)
+    for (const auth of variants) {
+      const res = await fetch(`${url}/storage/v1/object/${bucket}`, {
+        method: "DELETE",
+        headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify({ prefixes: [path] }),
+      })
+      if (res.ok) return json({ ok: true, path })
+      errors.push(`delete ${res.status} ${await res.text().catch(() => "")}`)
     }
     return json({ error: errors.join(" | ") || "Delete failed" }, 502)
   }
@@ -177,21 +189,24 @@ Deno.serve(async (req: Request) => {
   if (!ALLOWED.test(file.type)) return json({ error: `Type not allowed: ${file.type}` }, 415)
   if (!path) return json({ error: "Invalid path" }, 400)
 
-  for (const client of clients) {
-    const { data, error } = await client.storage.from(bucket).upload(path, file, {
-      contentType: file.type,
-      cacheControl: "3600",
-      upsert: true,
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const encoded = path.split("/").map(encodeURIComponent).join("/")
+
+  for (const auth of variants) {
+    const res = await fetch(`${url}/storage/v1/object/${bucket}/${encoded}`, {
+      method: "POST",
+      headers: {
+        ...auth,
+        "content-type": file.type,
+        "cache-control": "max-age=3600",
+        "x-upsert": "true",
+      },
+      body: bytes,
     })
-    if (!error && data) {
-      return json({
-        url: client.storage.from(bucket).getPublicUrl(data.path).data.publicUrl,
-        path: data.path,
-        bucket,
-        size: file.size,
-      })
+    if (res.ok) {
+      return json({ url: publicUrl(url, bucket, path), path, bucket, size: file.size })
     }
-    errors.push(error?.message ?? "Upload failed")
+    errors.push(`upload ${res.status} ${await res.text().catch(() => "")}`)
   }
 
   return json({ error: errors.join(" | ") || "Upload failed" }, 502)
