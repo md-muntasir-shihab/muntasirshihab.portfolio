@@ -107,14 +107,16 @@ function validate(file: File, kind: "image" | "pdf") {
 
 /**
  * Calls the `admin-upload` Edge Function (service role → bypasses the missing
- * storage.objects policy). Returns null when the function is not deployed or
- * unreachable, so callers can fall back to the direct storage API.
+ * storage.objects policy). The function's own error text is returned to the
+ * caller so the UI can show the real reason instead of a generic hint.
  *
  * The function is deployed with `verify_jwt: true`, so it needs the signed-in
  * admin's access token in `Authorization`. The publishable key only goes in
  * `apikey` — it is not a JWT and must never be sent as a bearer token.
  */
-async function callAdminUpload(fields: Record<string, string | Blob>): Promise<any | null> {
+interface UploadResult { ok: boolean; data?: any; error?: string }
+
+async function callAdminUpload(fields: Record<string, string | Blob>): Promise<UploadResult> {
   const form = new FormData()
   Object.entries(fields).forEach(([k, v]) => form.append(k, v as any))
 
@@ -136,27 +138,31 @@ async function callAdminUpload(fields: Record<string, string | Blob>): Promise<a
       body: form,
       signal: controller.signal,
     })
+    const parsed = await res.json().catch(() => null)
     if (!res.ok) {
-      console.warn("[Storage] admin-upload returned", res.status, await res.text().catch(() => ""))
-      return null
+      const reason = (parsed && (parsed.error || parsed.message)) || `HTTP ${res.status}`
+      console.warn("[Storage] admin-upload returned", res.status, reason)
+      return { ok: false, error: reason }
     }
-    return await res.json().catch(() => null)
-  } catch {
-    return null
+    return { ok: true, data: parsed }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "network error" }
   } finally {
     clearTimeout(timer)
   }
 }
 
 async function uploadViaEdgeFunction(file: File, bucket: string, path: string) {
-  const json = await callAdminUpload({ mode: "upload", file, bucket, path })
-  if (!json?.url) return null
-  return { url: json.url as string, path: (json.path as string) || path }
+  const result = await callAdminUpload({ mode: "upload", file, bucket, path })
+  if (!result.ok) return { url: "", path, error: result.error }
+  const data = result.data ?? {}
+  if (!data.url) return { url: "", path, error: "Edge function returned no URL" }
+  return { url: data.url as string, path: (data.path as string) || path, error: undefined }
 }
 
 async function uploadFile(file: File, bucket: string, path: string, upsert = false): Promise<{ url: string; path: string }> {
   const viaFn = await uploadViaEdgeFunction(file, bucket, path)
-  if (viaFn) return viaFn
+  if (viaFn.url) return { url: viaFn.url, path: viaFn.path }
 
   const { data, error } = await supabase.storage.from(bucket).upload(path, file, {
     cacheControl: "3600",
@@ -165,8 +171,8 @@ async function uploadFile(file: File, bucket: string, path: string, upsert = fal
   })
   if (error) {
     throw new Error(
-      `আপলোড ব্যর্থ: ${error.message}. ` +
-      `(স্টোরেজ পলিসি চালু না থাকলে supabase/storage_policies.sql একবার চালান।)`
+      `আপলোড ব্যর্থ: ${viaFn.error || error.message}. ` +
+      `(স্টোরেজ আপলোড সার্ভিস সাড়া দিচ্ছে না — এডমিনকে জানান।)`
     )
   }
   const { data: urlData } = supabase.storage.from(bucket).getPublicUrl(data.path)
@@ -221,7 +227,7 @@ export async function uploadPdf(file: File): Promise<StorageFile> {
  */
 export async function deleteFile(bucket: string, path: string): Promise<void> {
   const viaFn = await callAdminUpload({ mode: "delete", bucket, path })
-  if (viaFn?.ok) return
+  if (viaFn.ok) return
   const { error } = await supabase.storage.from(bucket).remove([path])
   if (error) throw new Error(`ফাইল ডিলিট ব্যর্থ: ${error.message}`)
 }
@@ -232,8 +238,8 @@ export async function deleteFile(bucket: string, path: string): Promise<void> {
 export async function listFiles(bucket: string, folder: string = ""): Promise<StorageFile[]> {
   // The Edge Function can list even when storage.objects has no SELECT policy.
   const viaFn = await callAdminUpload({ mode: "list", bucket, path: folder })
-  if (Array.isArray(viaFn?.files)) {
-    return (viaFn.files as any[]).map((f) => ({
+  if (viaFn.ok && Array.isArray(viaFn.data?.files)) {
+    return (viaFn.data.files as any[]).map((f) => ({
       id: f.id || f.path,
       name: f.name,
       url: f.url,
