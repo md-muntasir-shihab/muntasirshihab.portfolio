@@ -68,7 +68,7 @@ export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON
 // Direct `storage.from(...).upload()` calls need an INSERT policy on
 // `storage.objects`, which cannot be created from a migration (that table is
 // owned by Supabase's storage superuser). Uploads therefore go through the
-// `admin-upload` Edge Function, which validates type/size and writes with the
+// `admin-media` Edge Function, which validates type/size and writes with the
 // service-role key. If the function is unreachable we fall back to the direct
 // upload (which works once `supabase/storage_policies.sql` has been applied).
 
@@ -106,7 +106,7 @@ function validate(file: File, kind: "image" | "pdf") {
 }
 
 /**
- * Calls the `admin-upload` Edge Function (service role → bypasses the missing
+ * Calls the `admin-media` Edge Function (service role → bypasses the missing
  * storage.objects policy). The function's own error text is returned to the
  * caller so the UI can show the real reason instead of a generic hint.
  *
@@ -134,7 +134,7 @@ async function callAdminUpload(fields: Record<string, string | Blob>): Promise<U
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 25000)
   try {
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-upload`, {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-media`, {
       method: "POST",
       body: form,
       signal: controller.signal,
@@ -142,7 +142,7 @@ async function callAdminUpload(fields: Record<string, string | Blob>): Promise<U
     const parsed = await res.json().catch(() => null)
     if (!res.ok) {
       const reason = (parsed && (parsed.error || parsed.message)) || `HTTP ${res.status}`
-      console.warn("[Storage] admin-upload returned", res.status, reason)
+      console.warn("[Storage] admin-media returned", res.status, reason)
       return { ok: false, error: reason }
     }
     return { ok: true, data: parsed }
