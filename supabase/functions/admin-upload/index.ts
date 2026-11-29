@@ -15,6 +15,13 @@
 // `Authorization` is missing, so every operation is attempted twice: once with
 // the SDK's `Authorization: Bearer <secret>` stripped and once with it kept.
 //
+// AUTH: `verify_jwt` is OFF, because the platform's JWT gate answers the CORS
+// preflight with 401 and no CORS headers — the browser then reports a bare
+// "Failed to fetch". The function therefore validates the caller itself: the
+// signed-in admin's access token travels in the multipart `token` field (a
+// multipart POST is a CORS "simple request", so no preflight is needed at all)
+// and is checked against /auth/v1/user.
+//
 // POST multipart/form-data with `mode=upload` (default), `mode=list` or
 // `mode=delete`.
 
@@ -70,6 +77,33 @@ function makeClient(url: string, key: string, stripBearer: boolean) {
   })
 }
 
+/** Validates the caller's access token; returns a Response to short-circuit on failure. */
+async function authorize(req: Request, url: string, secret: string, form: FormData): Promise<Response | null> {
+  const header = req.headers.get("authorization") ?? ""
+  const fromHeader = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : ""
+  const token = String(form.get("token") ?? "").trim() || fromHeader
+
+  // Publishable/secret API keys are not user sessions.
+  if (!token || token.startsWith("sb_")) return json({ error: "Unauthorized — sign in again" }, 401)
+
+  try {
+    const res = await fetch(`${url}/auth/v1/user`, {
+      headers: { apikey: secret, Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) return json({ error: "Unauthorized — sign in again" }, 401)
+    const user = (await res.json()) as { id?: string; email?: string }
+    if (!user?.id) return json({ error: "Unauthorized — sign in again" }, 401)
+
+    const allowed = Deno.env.get("ADMIN_EMAIL")?.trim().toLowerCase()
+    if (allowed && String(user.email ?? "").trim().toLowerCase() !== allowed) {
+      return json({ error: "Forbidden" }, 403)
+    }
+    return null
+  } catch {
+    return json({ error: "Could not verify the session" }, 401)
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS })
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405)
@@ -84,6 +118,9 @@ Deno.serve(async (req: Request) => {
   } catch {
     return json({ error: "Expected multipart/form-data" }, 400)
   }
+
+  const denied = await authorize(req, url, serviceKey, form)
+  if (denied) return denied
 
   const mode = String(form.get("mode") ?? "upload")
   const bucket = String(form.get("bucket") ?? "images")

@@ -2,7 +2,7 @@
 // Resend Email Utility — Contact form notification + manual custom email
 // নতুন contact message আসলে admin কে email পাঠাবে
 
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./supabase"
+import { SUPABASE_URL } from "./supabase"
 
 const RESEND_API_KEY = import.meta.env.VITE_RESEND_API_KEY || import.meta.env.RESEND_API_KEY
 const EMAIL_FROM = import.meta.env.VITE_EMAIL_FROM || import.meta.env.EMAIL_FROM || "onboarding@resend.dev"
@@ -22,9 +22,11 @@ async function postEmail(payload: object): Promise<Response> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 20000)
   try {
+    // `text/plain` keeps this a CORS "simple request" (no preflight) — the
+    // function parses the JSON itself.
     return await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
       method: "POST",
-      headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
       body: JSON.stringify(payload),
       signal: controller.signal,
     })

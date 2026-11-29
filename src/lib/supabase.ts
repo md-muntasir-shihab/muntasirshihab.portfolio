@@ -120,13 +120,15 @@ async function callAdminUpload(fields: Record<string, string | Blob>): Promise<U
   const form = new FormData()
   Object.entries(fields).forEach(([k, v]) => form.append(k, v as any))
 
-  const headers: Record<string, string> = { apikey: SUPABASE_ANON_KEY }
+  // The session token goes in the multipart body (not a header) so the request
+  // stays a CORS "simple request": no preflight, hence no chance of the
+  // gateway answering that preflight with 401 + no CORS headers.
   try {
     const { data } = await supabase.auth.getSession()
     const token = data.session?.access_token
-    if (token) headers.Authorization = `Bearer ${token}`
+    if (token) form.append("token", token)
   } catch {
-    /* no session — the function will answer 401 and we fall back below */
+    /* no session — the function answers 401 and we fall back below */
   }
 
   const controller = new AbortController()
@@ -134,7 +136,6 @@ async function callAdminUpload(fields: Record<string, string | Blob>): Promise<U
   try {
     const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-upload`, {
       method: "POST",
-      headers,
       body: form,
       signal: controller.signal,
     })

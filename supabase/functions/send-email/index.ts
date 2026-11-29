@@ -90,12 +90,16 @@ Deno.serve(async (req: Request) => {
   const secret = resolveSecretKey()
   if (!url || !secret) return json({ error: "Server is not configured" }, 500)
 
+  // The browser posts JSON as `text/plain` so the request stays a CORS "simple
+  // request" (no preflight — the platform's gateway is not involved).
   let body: any
   try {
-    body = await req.json()
+    const raw = await req.text()
+    body = raw ? JSON.parse(raw) : null
   } catch {
     return json({ error: "Expected a JSON body" }, 400)
   }
+  if (!body || typeof body !== "object") return json({ error: "Expected a JSON body" }, 400)
 
   const to: string[] = (Array.isArray(body?.to) ? body.to : [body?.to])
     .map((v: unknown) => String(v ?? "").trim())
