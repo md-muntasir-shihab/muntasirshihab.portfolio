@@ -10,9 +10,10 @@
 //
 // KEY FORMAT (2026-11): the project's legacy JWT `service_role` key was
 // disabled by Supabase, so the platform now exposes the current secret key
-// (`sb_secret_…`) via SUPABASE_SECRET_KEYS. Those keys are not JWTs and must
-// travel in the `apikey` header only — the SDK's `Authorization: Bearer …` copy
-// is stripped below.
+// (`sb_secret_…`) via SUPABASE_SECRET_KEYS. Supabase documents those keys as
+// `apikey`-only, but the Storage gateway has been seen rejecting requests where
+// `Authorization` is missing, so every operation is attempted twice: once with
+// the SDK's `Authorization: Bearer <secret>` stripped and once with it kept.
 //
 // POST multipart/form-data with `mode=upload` (default), `mode=list` or
 // `mode=delete`.
@@ -54,6 +55,21 @@ function resolveSecretKey(): string {
   return Deno.env.get("SUPABASE_SECRET_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
 }
 
+function makeClient(url: string, key: string, stripBearer: boolean) {
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: stripBearer
+      ? {
+          fetch: (input: RequestInfo | URL, init?: RequestInit) => {
+            const headers = new Headers(init?.headers)
+            if (headers.get("authorization") === `Bearer ${key}`) headers.delete("authorization")
+            return fetch(input, { ...init, headers })
+          },
+        }
+      : {},
+  })
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS })
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405)
@@ -73,47 +89,46 @@ Deno.serve(async (req: Request) => {
   const bucket = String(form.get("bucket") ?? "images")
   if (!BUCKETS.includes(bucket)) return json({ error: "Unknown bucket" }, 400)
 
-  const admin = createClient(url, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: {
-      fetch: (input: RequestInfo | URL, init?: RequestInit) => {
-        const headers = new Headers(init?.headers)
-        if (headers.get("authorization") === `Bearer ${serviceKey}`) headers.delete("authorization")
-        return fetch(input, { ...init, headers })
-      },
-    },
-  })
-  const storage = admin.storage.from(bucket)
+  const clients = [makeClient(url, serviceKey, true), makeClient(url, serviceKey, false)]
+  const errors: string[] = []
 
   if (mode === "list") {
     const folder = cleanPath(String(form.get("path") ?? ""))
-    const { data, error } = await storage.list(folder, {
-      limit: 100,
-      sortBy: { column: "created_at", order: "desc" },
-    })
-    if (error) return json({ error: error.message }, 502)
-    const files = (data ?? [])
-      .filter((item) => item.id)
-      .map((item) => {
-        const path = folder ? `${folder}/${item.name}` : item.name
-        return {
-          id: item.id,
-          name: item.name,
-          path,
-          size: (item.metadata as Record<string, number> | null)?.size ?? 0,
-          createdAt: item.created_at ?? new Date().toISOString(),
-          url: storage.getPublicUrl(path).data.publicUrl,
-        }
+    for (const client of clients) {
+      const { data, error } = await client.storage.from(bucket).list(folder, {
+        limit: 100,
+        sortBy: { column: "created_at", order: "desc" },
       })
-    return json({ files })
+      if (!error) {
+        const files = (data ?? [])
+          .filter((item) => item.id)
+          .map((item) => {
+            const itemPath = folder ? `${folder}/${item.name}` : item.name
+            return {
+              id: item.id,
+              name: item.name,
+              path: itemPath,
+              size: (item.metadata as Record<string, number> | null)?.size ?? 0,
+              createdAt: item.created_at ?? new Date().toISOString(),
+              url: client.storage.from(bucket).getPublicUrl(itemPath).data.publicUrl,
+            }
+          })
+        return json({ files })
+      }
+      errors.push(error.message)
+    }
+    return json({ error: errors.join(" | ") || "List failed" }, 502)
   }
 
   if (mode === "delete") {
     const path = cleanPath(String(form.get("path") ?? ""))
     if (!path) return json({ error: "Invalid path" }, 400)
-    const { error } = await storage.remove([path])
-    if (error) return json({ error: error.message }, 502)
-    return json({ ok: true, path })
+    for (const client of clients) {
+      const { error } = await client.storage.from(bucket).remove([path])
+      if (!error) return json({ ok: true, path })
+      errors.push(error.message)
+    }
+    return json({ error: errors.join(" | ") || "Delete failed" }, 502)
   }
 
   const file = form.get("file")
@@ -125,12 +140,22 @@ Deno.serve(async (req: Request) => {
   if (!ALLOWED.test(file.type)) return json({ error: `Type not allowed: ${file.type}` }, 415)
   if (!path) return json({ error: "Invalid path" }, 400)
 
-  const { data, error } = await storage.upload(path, file, {
-    contentType: file.type,
-    cacheControl: "3600",
-    upsert: true,
-  })
-  if (error || !data) return json({ error: error?.message ?? "Upload failed" }, 502)
+  for (const client of clients) {
+    const { data, error } = await client.storage.from(bucket).upload(path, file, {
+      contentType: file.type,
+      cacheControl: "3600",
+      upsert: true,
+    })
+    if (!error && data) {
+      return json({
+        url: client.storage.from(bucket).getPublicUrl(data.path).data.publicUrl,
+        path: data.path,
+        bucket,
+        size: file.size,
+      })
+    }
+    errors.push(error?.message ?? "Upload failed")
+  }
 
-  return json({ url: storage.getPublicUrl(data.path).data.publicUrl, path: data.path, bucket, size: file.size })
+  return json({ error: errors.join(" | ") || "Upload failed" }, 502)
 })

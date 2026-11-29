@@ -2,45 +2,47 @@
 // Resend Email Utility — Contact form notification + manual custom email
 // নতুন contact message আসলে admin কে email পাঠাবে
 
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./supabase"
+
 const RESEND_API_KEY = import.meta.env.VITE_RESEND_API_KEY || import.meta.env.RESEND_API_KEY
 const EMAIL_FROM = import.meta.env.VITE_EMAIL_FROM || import.meta.env.EMAIL_FROM || "onboarding@resend.dev"
 const EMAIL_TO = import.meta.env.VITE_EMAIL_TO || import.meta.env.EMAIL_TO || "mm.xihab@gmail.com"
 const SITE_URL = import.meta.env.VITE_SITE_URL || "https://muntasirshihab.web.app"
 const SITE_NAME = import.meta.env.VITE_SITE_NAME || "MD Muntasir Shihab Portfolio"
 
-// CORS proxies — primary + fallbacks (Resend API requires server-side; proxies bridge the gap from the browser)
-const CORS_PROXIES = [
-  "https://corsproxy.io/?",
-  "https://proxy.cors.sh/",
-  "https://api.allorigins.win/raw?url=",
-]
-
-/** Try sending via multiple CORS proxies with automatic fallback */
-async function fetchWithCorsProxy(apiKey: string, payload: object): Promise<Response> {
-  let lastError: Error | null = null
-  for (const proxy of CORS_PROXIES) {
-    try {
-      const url = `${proxy}https://api.resend.com/emails`
-      const headers: Record<string, string> = {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      }
-      if (proxy.includes("cors.sh")) {
-        headers["x-cors-gratis"] = "true"
-      }
-      const response = await fetch(url, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(payload),
-      })
-      // Any HTTP response means the proxy worked — return it
-      return response
-    } catch (err) {
-      console.warn(`[Email] Proxy ${proxy} failed:`, err)
-      lastError = err as Error
-    }
+/**
+ * Delivery goes through the `send-email` Edge Function.
+ *
+ * api.resend.com sends no CORS headers, so the browser used to relay requests
+ * through public CORS proxies — those are dead/paywalled now, which is why mail
+ * silently stopped going out. The function holds the Resend key (read from the
+ * admin settings row), so no secret travels through the browser any more.
+ */
+async function postEmail(payload: object): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 20000)
+  try {
+    return await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
+      method: "POST",
+      headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    })
+  } finally {
+    clearTimeout(timer)
   }
-  throw lastError || new Error("All CORS proxies failed")
+}
+
+/** Pull a readable reason out of the send-email function's error response. */
+async function readError(response: Response): Promise<string> {
+  try {
+    const body = await response.json()
+    if (body?.error === "rate_limited") return "এক ঘণ্টায় অনেক বেশি মেইল — কিছুক্ষণ পরে চেষ্টা করুন। / Too many emails this hour."
+    if (body?.error === "no_resend_key") return "Resend API key সেট করা নেই। / No Resend API key configured."
+    return body?.detail || body?.error || JSON.stringify(body)
+  } catch {
+    return `HTTP ${response.status}`
+  }
 }
 
 interface ContactEmailData {
@@ -117,15 +119,9 @@ function buildPayload(
  */
 export async function sendContactNotification(data: ContactEmailData, config?: EmailConfig): Promise<boolean> {
   const cfg = resolveConfig(config)
-  const { apiKey } = cfg
-
-  if (!apiKey) {
-    console.warn("[Email] RESEND_API_KEY not configured")
-    return false
-  }
 
   try {
-    const response = await fetchWithCorsProxy(apiKey, buildPayload(cfg, {
+    const response = await postEmail(buildPayload(cfg, {
       to: [cfg.to],
       subject: data.subject || `portfolio থেকে নতুন মেসেজ — ${data.name}`,
       html: data.html || `
@@ -182,12 +178,9 @@ export async function sendContactNotification(data: ContactEmailData, config?: E
  */
 export async function sendCvDownloadNotification(ip: string, country: string = "", config?: EmailConfig): Promise<boolean> {
   const cfg = resolveConfig(config)
-  const { apiKey } = cfg
-
-  if (!apiKey) return false
 
   try {
-    const response = await fetchWithCorsProxy(apiKey, buildPayload(cfg, {
+    const response = await postEmail(buildPayload(cfg, {
       to: [cfg.to],
       subject: `📄 CV Download — ${country || "Unknown"} (${ip})`,
       html: `
@@ -219,12 +212,9 @@ export async function sendVisitorConfirmation(
   config?: EmailConfig & { subject?: string; html?: string }
 ): Promise<boolean> {
   const cfg = resolveConfig(config)
-  const { apiKey } = cfg
-
-  if (!apiKey) return false
 
   try {
-    const response = await fetchWithCorsProxy(apiKey, buildPayload(cfg, {
+    const response = await postEmail(buildPayload(cfg, {
       to: [toEmail],
       subject: config?.subject || `Thank you for contacting ${SITE_NAME}`,
       html: config?.html || `
@@ -450,12 +440,6 @@ export async function sendCustomEmail(opts: {
   config?: EmailConfig
 }): Promise<{ success: boolean; error?: string }> {
   const cfg = resolveConfig(opts.config)
-  const { apiKey } = cfg
-  if (!apiKey) {
-    const msg = "RESEND_API_KEY not configured for custom email"
-    console.warn("[Email]", msg)
-    return { success: false, error: msg }
-  }
 
   // Resolve placeholders
   const subject = opts.subject
@@ -485,16 +469,10 @@ export async function sendCustomEmail(opts: {
   }
 
   try {
-    const response = await fetchWithCorsProxy(apiKey, buildPayload(cfg, { to: [opts.to], subject, html }))
+    const response = await postEmail(buildPayload(cfg, { to: [opts.to], subject, html }))
 
     if (!response.ok) {
-      let errText = ""
-      try {
-        const errJson = await response.json()
-        errText = errJson?.message || errJson?.name || JSON.stringify(errJson)
-      } catch {
-        errText = await response.text()
-      }
+      const errText = await readError(response)
       console.error("[Email] sendCustomEmail error:", errText)
       return { success: false, error: errText }
     }
